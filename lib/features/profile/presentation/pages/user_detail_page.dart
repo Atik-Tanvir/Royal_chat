@@ -500,13 +500,13 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                       calleeAvatar: currentAvatar,
                       calleeCountry: widget.countryFlag,
                       isVideoCall: false,
-                      gemsPerMinute: 120,
+                      coinsPerSecond: 10,
                     ),
                   ),
                 );
               },
               icon: const Icon(Icons.call_rounded, size: 18),
-              label: const Text('Voice (120 🪙/m)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              label: const Text('Voice (10 🪙/sec)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF0D5E42),
                 foregroundColor: Colors.white,
@@ -533,13 +533,13 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                       calleeAvatar: currentAvatar,
                       calleeCountry: widget.countryFlag,
                       isVideoCall: true,
-                      gemsPerMinute: 240,
+                      coinsPerSecond: 100,
                     ),
                   ),
                 );
               },
               icon: const Icon(Icons.videocam_rounded, size: 20),
-              label: const Text('Video (240 🪙/m)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              label: const Text('Video (100 🪙/sec)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.goldCoin,
                 foregroundColor: Colors.black,

@@ -12,15 +12,15 @@ import '../../../../core/widgets/custom_avatar.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../../../profile/presentation/bloc/profile_event.dart';
 
-/// 1-on-1 Private Call Page (Audio / Video) with Per-Minute Gems Billing
-/// and interactive Beauty Filter controls (Smooth, Whiten, Slim, Rosy).
+/// 1-on-1 Private Call Page (Audio / Video) with Per-Second Coin Billing
+/// (10 🪙/sec Voice, 100 🪙/sec Video -> Admin Revenue) and Beauty Filter controls.
 class OneOnOneCallPage extends StatefulWidget {
   final String calleeId;
   final String calleeName;
   final String calleeAvatar;
   final String calleeCountry;
   final bool isVideoCall;
-  final int gemsPerMinute;
+  final int? coinsPerSecond;
 
   const OneOnOneCallPage({
     super.key,
@@ -29,7 +29,7 @@ class OneOnOneCallPage extends StatefulWidget {
     this.calleeAvatar = '',
     this.calleeCountry = '🇧🇩',
     this.isVideoCall = true,
-    this.gemsPerMinute = 240, // 240 for video, 120 for voice by default
+    this.coinsPerSecond, // Defaults to 100 🪙/sec for video, 10 🪙/sec for voice
   });
 
   @override
@@ -43,6 +43,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   int _secondsElapsed = 0;
   Timer? _callTimer;
   int _totalCoinsDeducted = 0;
+  int _pendingAdminCoins = 0;
   final LiveKitAudioService _liveKitService = LiveKitAudioService();
   bool _isLiveKitConnected = false;
 
@@ -65,8 +66,8 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   late Animation<double> _pulseAnimation;
   late AnimationController _waveController;
 
-  int get _perMinuteCoinRate =>
-      widget.isVideoCall ? widget.gemsPerMinute : (widget.gemsPerMinute ~/ 2);
+  int get _perSecondCoinRate =>
+      widget.coinsPerSecond ?? (widget.isVideoCall ? 100 : 10);
 
   @override
   void initState() {
@@ -95,12 +96,12 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
     if (!mounted) return;
     final profileBloc = context.read<ProfileBloc>();
     final balance = profileBloc.state.profile.coinBalance;
-    final rate = _perMinuteCoinRate;
+    final rate = _perSecondCoinRate;
 
     if (balance < rate) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Insufficient coins! You need at least $rate 🪙/min to start this call.'),
+          content: Text('Insufficient coins! You need at least $rate 🪙/sec to start this call.'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -137,6 +138,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   @override
   void dispose() {
     _callTimer?.cancel();
+    _flushPendingAdminCharge();
     _liveKitService.disconnect();
     _pulseController.dispose();
     _waveController.dispose();
@@ -144,8 +146,8 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   }
 
   void _startCallTimerAndBilling() {
-    // Initial 1st minute coin charge -> Admin Revenue
-    _deductCoinsCycle();
+    // Immediate 1st second charge -> Admin Revenue
+    _billOneSecond(forceFlush: true);
 
     _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
@@ -153,23 +155,40 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
         _secondsElapsed++;
       });
 
-      // Deduct coins on every full minute elapsed
-      if (_secondsElapsed > 0 && _secondsElapsed % 60 == 0) {
-        _deductCoinsCycle();
-      }
+      // Deduct coins every second (10 🪙/sec audio, 100 🪙/sec video)
+      // Sync to Supabase & Admin Revenue every 5 seconds and on call end
+      _billOneSecond(forceFlush: _secondsElapsed % 5 == 0);
     });
   }
 
-  Future<void> _deductCoinsCycle() async {
-    if (!mounted) return;
-    final rate = _perMinuteCoinRate;
-    final profileBloc = context.read<ProfileBloc>();
-    final currentCoinBalance = profileBloc.state.profile.coinBalance;
+  void _flushPendingAdminCharge() {
+    if (_pendingAdminCoins <= 0) return;
+    final amountToCharge = _pendingAdminCoins;
+    _pendingAdminCoins = 0;
+    try {
+      context.read<ProfileBloc>().add(
+            DeductCoinsEvent(
+              amount: amountToCharge.toDouble(),
+              sourceType: 'call_charge',
+              description:
+                  '${widget.isVideoCall ? "1v1 Video Call (100 🪙/sec)" : "1v1 Voice Call (10 🪙/sec)"} with ${widget.calleeName}',
+              referenceId: widget.calleeId,
+            ),
+          );
+    } catch (_) {}
+  }
 
-    if (currentCoinBalance < rate) {
+  void _billOneSecond({bool forceFlush = false}) {
+    if (!mounted) return;
+    final rate = _perSecondCoinRate;
+    final profileBloc = context.read<ProfileBloc>();
+    final availableCoins = profileBloc.state.profile.coinBalance - _pendingAdminCoins;
+
+    if (availableCoins < rate) {
+      _flushPendingAdminCharge();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Call ended: insufficient coins for the next minute.'),
+        SnackBar(
+          content: Text('Call ended: insufficient coins ($rate 🪙/sec required).'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -177,15 +196,14 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
       return;
     }
 
-    _totalCoinsDeducted += rate;
-    profileBloc.add(
-      DeductCoinsEvent(
-        amount: rate.toDouble(),
-        sourceType: 'call_charge',
-        description: '${widget.isVideoCall ? "1v1 Video Call" : "1v1 Voice Call"} with ${widget.calleeName}',
-        referenceId: widget.calleeId,
-      ),
-    );
+    setState(() {
+      _totalCoinsDeducted += rate;
+      _pendingAdminCoins += rate;
+    });
+
+    if (forceFlush) {
+      _flushPendingAdminCharge();
+    }
   }
 
   String _formatCallDuration(int totalSeconds) {
@@ -198,6 +216,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
 
   void _endCall() {
     _callTimer?.cancel();
+    _flushPendingAdminCharge();
     _showCallRatingSummaryDialog();
   }
 
@@ -581,7 +600,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
 
   @override
   Widget build(BuildContext context) {
-    final rate = widget.isVideoCall ? widget.gemsPerMinute : (widget.gemsPerMinute ~/ 2);
+    final rate = _perSecondCoinRate;
 
     return Scaffold(
       backgroundColor: const Color(0xFF041611),
@@ -680,7 +699,9 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
                       const Icon(Icons.timer_outlined, color: Colors.white60, size: 12),
                       const SizedBox(width: 4),
                       Text(
-                        _isConnected ? _formatCallDuration(_secondsElapsed) : '00:00',
+                        _isConnected
+                            ? '${_formatCallDuration(_secondsElapsed)}  •  -$_totalCoinsDeducted 🪙'
+                            : '00:00',
                         style: const TextStyle(
                           color: Colors.white70,
                           fontSize: 11,
@@ -714,7 +735,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
                   const Text('🪙', style: TextStyle(fontSize: 12)),
                   const SizedBox(width: 4),
                   Text(
-                    '$rate/m',
+                    '$rate/sec',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 12,

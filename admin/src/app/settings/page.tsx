@@ -47,10 +47,10 @@ export default function SettingsPage() {
 
   // 2. 1-on-1 Video & Audio Calls Economy
   const [callSettings, setCallSettings] = useState({
-    videoCallRateGems: 240,
-    audioCallRateGems: 120,
+    videoCallRateGems: 100,
+    audioCallRateGems: 10,
     hostCommissionPercent: 70,
-    minGemsToInitiate: 120,
+    minGemsToInitiate: 10,
     maxCallDurationMinutes: 120,
     beautyFilterEnabled: true,
     arFacialDetection: true,
@@ -526,9 +526,9 @@ export default function SettingsPage() {
                 onChange={(e) => setCallSettings({ ...callSettings, videoCallRateGems: parseInt(e.target.value) || 0 })}
                 className="w-full px-3 py-2 rounded-lg bg-black/50 border border-purple-500/30 text-white font-mono font-bold text-sm focus:outline-none focus:border-purple-500"
               />
-              <span className="text-xs text-purple-400 font-bold whitespace-nowrap">💎 Gems/min</span>
+              <span className="text-xs text-purple-400 font-bold whitespace-nowrap">🪙 Coins/sec</span>
             </div>
-            <p className="text-[10px] text-slate-400 mt-1.5">Gemgala standard: 240 Gems per min</p>
+            <p className="text-[10px] text-slate-400 mt-1.5">Standard rate: 100 🪙/sec → Admin Revenue</p>
           </div>
 
           <div className="p-4 rounded-xl bg-white/5 border border-white/5">
@@ -543,9 +543,9 @@ export default function SettingsPage() {
                 onChange={(e) => setCallSettings({ ...callSettings, audioCallRateGems: parseInt(e.target.value) || 0 })}
                 className="w-full px-3 py-2 rounded-lg bg-black/50 border border-emerald-500/30 text-white font-mono font-bold text-sm focus:outline-none focus:border-emerald-500"
               />
-              <span className="text-xs text-emerald-400 font-bold whitespace-nowrap">💎 Gems/min</span>
+              <span className="text-xs text-emerald-400 font-bold whitespace-nowrap">🪙 Coins/sec</span>
             </div>
-            <p className="text-[10px] text-slate-400 mt-1.5">Gemgala standard: 120 Gems per min</p>
+            <p className="text-[10px] text-slate-400 mt-1.5">Standard rate: 10 🪙/sec → Admin Revenue</p>
           </div>
 
           <div className="p-4 rounded-xl bg-white/5 border border-white/5">

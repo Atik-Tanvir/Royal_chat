@@ -46,7 +46,7 @@ class _ConversationPageState extends State<ConversationPage> {
         actions: [
           IconButton(
             icon: const Icon(Icons.call_rounded, color: AppColors.gemEmerald),
-            tooltip: '1v1 Voice Call (120 🪙/m)',
+            tooltip: '1v1 Voice Call (10 🪙/sec)',
             onPressed: () {
               Navigator.push(
                 context,
@@ -56,7 +56,7 @@ class _ConversationPageState extends State<ConversationPage> {
                     calleeName: widget.chat.title,
                     calleeAvatar: widget.chat.avatarUrl ?? '',
                     isVideoCall: false,
-                    gemsPerMinute: 120,
+                    coinsPerSecond: 10,
                   ),
                 ),
               );
@@ -64,7 +64,7 @@ class _ConversationPageState extends State<ConversationPage> {
           ),
           IconButton(
             icon: const Icon(Icons.videocam_rounded, color: AppColors.goldCoin),
-            tooltip: '1v1 Video Call (240 🪙/m)',
+            tooltip: '1v1 Video Call (100 🪙/sec)',
             onPressed: () {
               Navigator.push(
                 context,
@@ -74,7 +74,7 @@ class _ConversationPageState extends State<ConversationPage> {
                     calleeName: widget.chat.title,
                     calleeAvatar: widget.chat.avatarUrl ?? '',
                     isVideoCall: true,
-                    gemsPerMinute: 240,
+                    coinsPerSecond: 100,
                   ),
                 ),
               );

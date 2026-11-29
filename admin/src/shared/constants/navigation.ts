@@ -21,6 +21,7 @@ export const navigationCategories: NavCategory[] = [
   {
     title: 'Party & Entertainment',
     items: [
+      { name: 'Live Video Stream', href: '/live-stream', iconName: 'Video', badge: 'Live' },
       { name: 'Audio Party Rooms', href: '/rooms', iconName: 'Mic' },
       { name: 'Host Recruitment', href: '/hosts', iconName: 'Award', badge: 'New' },
       { name: 'Games Control', href: '/games', iconName: 'Gamepad2', badge: 'Live' },
