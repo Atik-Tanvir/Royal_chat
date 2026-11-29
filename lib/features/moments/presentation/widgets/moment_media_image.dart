@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../../../../core/config/r2_config.dart';
 
 /// Shared media renderer for Moments posts, reels, and Stories.
 /// Supports `data:image` base64 uploads, rich illustrated `royal_art://` cards,
@@ -55,7 +56,7 @@ class MomentMediaImage extends StatelessWidget {
       child = _buildFallbackArtwork('media');
     } else {
       child = Image.network(
-        source,
+        R2Config.getWebSafeUrl(source),
         width: width,
         height: height,
         fit: fit,

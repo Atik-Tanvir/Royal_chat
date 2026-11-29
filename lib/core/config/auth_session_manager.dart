@@ -1,12 +1,12 @@
+import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'supabase_config.dart';
 
-/// Manages active authentication session and persistent user identification.
-///
-/// Ensures every user authenticating via Gmail / Google Sign-In has a real,
-/// persistent user ID and profile in the Supabase 'profiles' table.
+/// Manages active authentication session, persistent user identification,
+/// single-account-per-device lock, and one-time 2,000-coin lifetime signup bonus.
 class AuthSessionManager {
   static const String _keyUserId = 'royal_auth_user_id';
   static const String _keyUserName = 'royal_auth_user_name';
@@ -19,6 +19,12 @@ class AuthSessionManager {
   static const String _keyUserGender = 'royal_auth_user_gender';
   static const String _keyUserAge = 'royal_auth_user_age';
   static const String _keyProfileSetupCompleted = 'royal_auth_profile_setup_completed';
+
+  // Persistent device & bonus tracking (preserved across sign-outs)
+  static const String _keyDeviceId = 'royal_persistent_device_id';
+  static const String _keyDeviceRegisteredUserId = 'royal_device_registered_uid';
+  static const String _keyDeviceRegisteredHint = 'royal_device_registered_hint';
+  static const String _keyClaimedBonusUids = 'royal_claimed_2k_bonus_uids';
 
   static String? _cachedUserId;
   static String? _cachedUserName;
@@ -44,11 +50,177 @@ class AuthSessionManager {
       _cachedUserCountry = prefs.getString(_keyUserCountry) ?? 'Bangladesh';
       _cachedUserCountryFlag = prefs.getString(_keyUserCountryFlag) ?? '🇧🇩';
       _cachedUserBio = prefs.getString(_keyUserBio) ?? '';
+      _cachedProfileSetupCompleted = prefs.getBool(_keyProfileSetupCompleted) ?? false;
       _cachedUserGender = prefs.getString(_keyUserGender) ?? '♂ 20';
       _cachedUserAge = prefs.getInt(_keyUserAge) ?? 20;
-      _cachedProfileSetupCompleted = prefs.getBool(_keyProfileSetupCompleted) ?? false;
+
+      // Ensure device ID is initialized immediately
+      await getOrCreateDeviceId();
     } catch (e) {
       debugPrint('[AuthSessionManager] Init error: $e');
+    }
+  }
+
+  /// Returns a stable per-device identifier preserved across sign-outs.
+  static Future<String> getOrCreateDeviceId() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var deviceId = prefs.getString(_keyDeviceId);
+      if (deviceId != null && deviceId.isNotEmpty) {
+        return deviceId;
+      }
+      final rand = Random().nextInt(999999).toString().padLeft(6, '0');
+      final platformTag = kIsWeb ? 'web' : defaultTargetPlatform.name;
+      deviceId = 'dev_${platformTag}_${DateTime.now().millisecondsSinceEpoch}_$rand';
+      await prefs.setString(_keyDeviceId, deviceId);
+      return deviceId;
+    } catch (_) {
+      return 'dev_fallback_${defaultTargetPlatform.name}';
+    }
+  }
+
+  /// Checks whether THIS device has already created a different account.
+  /// Returns a human-readable error message if blocked, or null if allowed.
+  static Future<String?> checkDeviceRegistrationAllowed({
+    required String candidateUserId,
+    String? candidateIdentifier,
+  }) async {
+    if (candidateUserId == 'developer_demo_user') return null;
+
+    final deviceId = await getOrCreateDeviceId();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final localUid = prefs.getString(_keyDeviceRegisteredUserId);
+      final localHint = prefs.getString(_keyDeviceRegisteredHint) ?? 'existing account';
+
+      if (localUid != null && localUid.isNotEmpty && localUid != candidateUserId) {
+        return 'Only 1 account can be created per device. Please sign in to your existing account ($localHint).';
+      }
+
+      // Cross-check remote Supabase audit log for this device_id
+      final remote = await SupabaseConfig.client
+          .from('system_messages')
+          .select('content')
+          .eq('type', 'device_registration')
+          .eq('title', deviceId)
+          .limit(1)
+          .maybeSingle();
+
+      if (remote != null && remote['content'] != null) {
+        final data = jsonDecode(remote['content'].toString()) as Map<String, dynamic>;
+        final registeredUid = data['userId']?.toString() ?? '';
+        final registeredHint = data['hint']?.toString() ?? localHint;
+        if (registeredUid.isNotEmpty && registeredUid != candidateUserId) {
+          await prefs.setString(_keyDeviceRegisteredUserId, registeredUid);
+          await prefs.setString(_keyDeviceRegisteredHint, registeredHint);
+          return 'This device already registered an account ($registeredHint). Only 1 account per device is allowed.';
+        }
+      }
+    } catch (e) {
+      debugPrint('[AuthSessionManager] Device lock check note: $e');
+    }
+    return null;
+  }
+
+  /// Records that this device has registered [userId] (never resets on signOut).
+  static Future<void> markDeviceRegistered({
+    required String userId,
+    required String authMethod,
+    String hint = '',
+  }) async {
+    if (userId == 'developer_demo_user') return;
+    final deviceId = await getOrCreateDeviceId();
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final existingUid = prefs.getString(_keyDeviceRegisteredUserId);
+      if (existingUid == null || existingUid.isEmpty) {
+        await prefs.setString(_keyDeviceRegisteredUserId, userId);
+        if (hint.isNotEmpty) {
+          await prefs.setString(_keyDeviceRegisteredHint, hint);
+        }
+      }
+
+      final remote = await SupabaseConfig.client
+          .from('system_messages')
+          .select('id')
+          .eq('type', 'device_registration')
+          .eq('title', deviceId)
+          .maybeSingle();
+
+      if (remote == null) {
+        await SupabaseConfig.client.from('system_messages').insert({
+          'title': deviceId,
+          'type': 'device_registration',
+          'content': jsonEncode({
+            'userId': userId,
+            'method': authMethod,
+            'hint': hint,
+            'registeredAt': DateTime.now().toIso8601String(),
+          }),
+          'is_read': true,
+        });
+      }
+    } catch (e) {
+      debugPrint('[AuthSessionManager] markDeviceRegistered note: $e');
+    }
+  }
+
+  /// Claims the 2,000-coin welcome bonus ONCE per lifetime per account.
+  /// Returns `true` ONLY on the very first claim for [userId].
+  static Future<bool> claimOneTimeSignupBonus(String userId) async {
+    if (userId.isEmpty) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final localClaimed = (prefs.getStringList(_keyClaimedBonusUids) ?? []).toSet();
+      if (localClaimed.contains(userId)) {
+        return false;
+      }
+
+      // Check Supabase ledger so uninstalling or switching browsers can't double-claim
+      final remoteClaim = await SupabaseConfig.client
+          .from('system_messages')
+          .select('id')
+          .eq('type', 'signup_bonus')
+          .eq('title', userId)
+          .maybeSingle();
+
+      if (remoteClaim != null) {
+        localClaimed.add(userId);
+        await prefs.setStringList(_keyClaimedBonusUids, localClaimed.toList());
+        return false;
+      }
+
+      final existingTx = await SupabaseConfig.client
+          .from('coin_transactions')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('type', 'signup_bonus')
+          .maybeSingle();
+
+      if (existingTx != null) {
+        localClaimed.add(userId);
+        await prefs.setStringList(_keyClaimedBonusUids, localClaimed.toList());
+        return false;
+      }
+
+      // Mark claimed permanently
+      localClaimed.add(userId);
+      await prefs.setStringList(_keyClaimedBonusUids, localClaimed.toList());
+
+      try {
+        await SupabaseConfig.client.from('system_messages').insert({
+          'title': userId,
+          'type': 'signup_bonus',
+          'content': '2000',
+          'is_read': true,
+        });
+      } catch (_) {}
+
+      return true;
+    } catch (e) {
+      debugPrint('[AuthSessionManager] claimOneTimeSignupBonus note: $e');
+      return false;
     }
   }
 
@@ -151,6 +323,7 @@ class AuthSessionManager {
   }
 
   /// Clears active session and signs out from Google & Supabase
+  /// Note: Preserves device registration & 2k bonus lock across sign-outs!
   static Future<void> signOut() async {
     try {
       await SupabaseConfig.client.auth.signOut();

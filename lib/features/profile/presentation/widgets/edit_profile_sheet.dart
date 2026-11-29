@@ -3,8 +3,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/config/auth_session_manager.dart';
+import '../../../../core/config/r2_config.dart';
 import '../../../../core/services/r2_storage_service.dart';
-import '../../../../core/widgets/royal_brand_logo.dart';
+import '../../../../core/widgets/custom_avatar.dart';
+import '../../../moments/presentation/bloc/moments_bloc.dart';
+import '../../../moments/presentation/bloc/moments_event.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
 
@@ -60,16 +63,16 @@ class EditProfileSheet extends StatefulWidget {
     {'name': 'Indonesian', 'native': 'Bahasa Indonesia', 'flag': '🇮🇩'},
   ];
 
-  static const List<String> presetAvatars = [
-    'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1628157582853-a796fa650a6a?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1566492031773-4f4e44671857?auto=format&fit=crop&w=200&q=80',
-  ];
+  static List<String> get presetAvatars => [
+        R2Config.getWebSafeUrl('https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg'),
+        R2Config.getWebSafeUrl('https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg'),
+        R2Config.getWebSafeUrl('https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_priya_live.jpg'),
+        R2Config.getWebSafeUrl('https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg'),
+        R2Config.getWebSafeUrl('https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_zarina_vip.jpg'),
+        'royal_avatar://RC:0F7658',
+        'royal_avatar://VIP:D97706',
+        'royal_avatar://GL:7C3AED',
+      ];
 
   @override
   State<EditProfileSheet> createState() => _EditProfileSheetState();
@@ -305,6 +308,30 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
             age: _selectedAge,
           ),
         );
+
+    // Also keep Moments social profile synchronized
+    try {
+      final momentsBloc = context.read<MomentsBloc>();
+      final existingProfile = momentsBloc.state.mySocialProfile;
+      final existingHandle = existingProfile?.usernameHandle ?? '';
+      final handle = existingHandle.isNotEmpty
+          ? existingHandle
+          : '@${newName.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}';
+      final effectiveAvatar = _avatarUrl.isNotEmpty
+          ? _avatarUrl
+          : context.read<ProfileBloc>().state.profile.avatarUrl;
+      momentsBloc.add(
+        UpdateMySocialProfileEvent(
+          nickname: newName,
+          usernameHandle: handle,
+          bio: _bioController.text.trim(),
+          location: _selectedCountry,
+          avatarUrl: effectiveAvatar,
+          coverGradientIndex: existingProfile?.coverGradientIndex ?? 0,
+          coverImageUrl: existingProfile?.coverImageUrl,
+        ),
+      );
+    } catch (_) {}
 
     // 2. Persist locally in AuthSessionManager
     await AuthSessionManager.saveProfileDetails(
@@ -706,27 +733,11 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              Container(
-                width: 86,
-                height: 86,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.goldCoin, width: 2.5),
-                  image: _avatarUrl.isNotEmpty
-                      ? DecorationImage(image: NetworkImage(_avatarUrl), fit: BoxFit.cover)
-                      : null,
-                  color: const Color(0xFF0F3E32),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.goldCoin.withValues(alpha: 0.25),
-                      blurRadius: 16,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: _avatarUrl.isEmpty
-                    ? const Center(child: RoyalBrandLogo(size: 54))
-                    : null,
+              CustomAvatar(
+                imageUrl: _avatarUrl,
+                fallbackName: _nameController.text,
+                radius: 43,
+                hasVipFrame: true,
               ),
               if (_isUploading)
                 Container(
@@ -779,20 +790,11 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
               final isSelected = _avatarUrl == url;
               return GestureDetector(
                 onTap: () => setState(() => _avatarUrl = url),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isSelected ? AppColors.goldCoin : Colors.white24,
-                      width: isSelected ? 2.5 : 1,
-                    ),
-                    image: DecorationImage(
-                      image: NetworkImage(url),
-                      fit: BoxFit.cover,
-                    ),
-                  ),
+                child: CustomAvatar(
+                  imageUrl: url,
+                  fallbackName: 'RC',
+                  radius: 22,
+                  hasVipFrame: isSelected,
                 ),
               );
             },

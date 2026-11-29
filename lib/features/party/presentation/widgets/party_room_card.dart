@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../../core/config/r2_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../../core/widgets/custom_avatar.dart';
 import '../../domain/entities/party_room.dart';
 
 class PartyRoomCard extends StatelessWidget {
@@ -36,7 +38,7 @@ class PartyRoomCard extends StatelessWidget {
           children: [
             // Background Host Image
             CachedNetworkImage(
-              imageUrl: room.hostAvatar,
+              imageUrl: R2Config.getWebSafeUrl(room.hostAvatar),
               fit: BoxFit.cover,
               placeholder: (context, url) => Container(
                 color: AppColors.bgMidGreen,
@@ -154,14 +156,9 @@ class PartyRoomCard extends StatelessWidget {
                                 ),
                               ),
                               child: ClipOval(
-                                child: CachedNetworkImage(
+                                child: CustomAvatar(
                                   imageUrl: room.seatedAvatars[i],
-                                  fit: BoxFit.cover,
-                                  errorWidget: (_, __, ___) => const Icon(
-                                    Icons.person,
-                                    size: 14,
-                                    color: Colors.white,
-                                  ),
+                                  radius: 10,
                                 ),
                               ),
                             );

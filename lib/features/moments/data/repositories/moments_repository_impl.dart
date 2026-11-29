@@ -62,7 +62,7 @@ class MomentsRepositoryImpl implements MomentsRepository {
           countryFlag: m['country_flag']?.toString() ?? '🇧🇩',
           authorLevel: (m['author_level'] as num?)?.toInt() ?? 10,
           content: m['content']?.toString() ?? '',
-          imageUrls: List<String>.from(m['image_urls'] ?? const []),
+          imageUrls: List<String>.from(m['media_urls'] ?? m['image_urls'] ?? const []),
           createdAt: DateTime.tryParse(m['created_at']?.toString() ?? '') ??
               DateTime.now(),
           likesCount: rawLikes,
@@ -110,7 +110,7 @@ class MomentsRepositoryImpl implements MomentsRepository {
         'country_flag': post.countryFlag,
         'author_level': post.authorLevel,
         'content': post.content,
-        'image_urls': post.imageUrls,
+        'media_urls': post.imageUrls,
         'category': post.category,
         'location': post.location,
         'likes_count': post.likesCount,
@@ -149,6 +149,47 @@ class MomentsRepositoryImpl implements MomentsRepository {
       stories = _buildStarterStories();
       await saveStories(stories);
     }
+
+    try {
+      final res = await SupabaseConfig.client
+          .from('stories')
+          .select()
+          .order('created_at', ascending: false)
+          .limit(30)
+          .timeout(const Duration(seconds: 3));
+
+      final byId = {for (final s in stories) s.id: s};
+      for (final row in (res as List<dynamic>)) {
+        final m = Map<String, dynamic>.from(row);
+        final id = m['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        final expiresAt = DateTime.tryParse(m['expires_at']?.toString() ?? '') ??
+            DateTime.now().add(const Duration(hours: 24));
+        if (DateTime.now().isAfter(expiresAt)) continue;
+        byId.putIfAbsent(
+          id,
+          () => MomentStory(
+            id: id,
+            authorId: m['author_id']?.toString() ?? '',
+            authorName: m['author_name']?.toString() ?? 'Host',
+            authorAvatar: m['author_avatar']?.toString() ??
+                'royal_avatar://${_initialsFor(m['author_name']?.toString() ?? 'HS')}:1F7A52',
+            countryFlag: m['country_flag']?.toString() ?? '🇧🇩',
+            mediaUrl: m['media_url']?.toString(),
+            caption: m['caption']?.toString() ?? '',
+            bgGradientIndex: (m['bg_gradient_index'] as num?)?.toInt() ?? 0,
+            createdAt: DateTime.tryParse(m['created_at']?.toString() ?? '') ??
+                DateTime.now(),
+            expiresAt: expiresAt,
+            viewsCount: (m['views_count'] as num?)?.toInt() ?? 0,
+            likesCount: (m['likes_count'] as num?)?.toInt() ?? 0,
+          ),
+        );
+      }
+      stories = byId.values.where((s) => !s.isExpired).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    } catch (_) {}
+
     return stories;
   }
 

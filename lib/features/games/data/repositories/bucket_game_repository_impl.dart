@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/auth_session_manager.dart';
+import '../../../../core/config/r2_config.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/services/wallet_transaction_service.dart';
 import '../../../profile/domain/entities/wallet_transaction.dart';
@@ -23,7 +24,7 @@ class BucketGameRepositoryImpl implements BucketGameRepository {
         title: 'Google AdMob Rewarded Video',
         network: 'Google AdMob',
         description: 'Watch this short sponsored video to earn free game coins.',
-        imageUrl: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=600',
+        imageUrl: '${R2Config.publicDevUrl}/games/bucket_spin_cauldron_8.jpg',
         targetUrl: 'https://admob.google.com',
         rewardCoins: 500,
         durationSeconds: 5,
@@ -102,6 +103,34 @@ class BucketGameRepositoryImpl implements BucketGameRepository {
     final json = await _fetchFirstAvailableJson('/api/ads-config');
     final parsed = _parseConfigJson(json);
     if (parsed != null) return parsed;
+
+    try {
+      final tableAds = await SupabaseConfig.client
+          .from('ads_config')
+          .select()
+          .eq('is_enabled', true);
+      if (tableAds.isNotEmpty) {
+        final items = (tableAds as List<dynamic>).map((row) {
+          final m = Map<String, dynamic>.from(row);
+          return RewardedAdItem(
+            id: m['id']?.toString() ?? 'ad_${m.hashCode}',
+            title: m['title']?.toString() ?? 'Sponsored Ad',
+            network: m['network']?.toString() ?? 'AdMob',
+            description: m['description']?.toString() ?? '',
+            imageUrl: (m['image_url']?.toString().isNotEmpty ?? false)
+                ? m['image_url'].toString()
+                : '${R2Config.publicDevUrl}/games/bucket_spin_cauldron_8.jpg',
+            targetUrl: m['target_url']?.toString() ?? 'https://admob.google.com',
+            rewardCoins: (m['reward_coins'] as num?)?.toInt() ?? 500,
+            durationSeconds: (m['duration_seconds'] as num?)?.toInt() ?? 5,
+            isEnabled: m['is_enabled'] as bool? ?? true,
+          );
+        }).toList();
+        return RewardedAdsConfig(adsEnabled: true, activeAds: items);
+      }
+    } catch (e) {
+      debugPrint('[BucketGameRepo] Supabase ads_config query note: $e');
+    }
 
     try {
       final row = await SupabaseConfig.client

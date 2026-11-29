@@ -9,6 +9,7 @@ import 'chat_event.dart';
 import 'chat_state.dart';
 
 class ChatBloc extends Bloc<ChatEvent, ChatState> {
+  static const double messageCoinCost = 10.0;
   RealtimeChannel? _dmChannel;
   RealtimeChannel? _sysChannel;
 

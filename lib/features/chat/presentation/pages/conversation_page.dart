@@ -3,6 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 import '../../../calls/presentation/pages/one_on_one_call_page.dart';
+import '../../../profile/presentation/bloc/profile_bloc.dart';
+import '../../../profile/presentation/bloc/profile_event.dart';
+import '../../../profile/presentation/pages/coins_wallet_page.dart';
 import '../../domain/entities/chat_item.dart';
 import '../bloc/chat_bloc.dart';
 import '../bloc/chat_event.dart';
@@ -43,7 +46,7 @@ class _ConversationPageState extends State<ConversationPage> {
         actions: [
           IconButton(
             icon: const Icon(Icons.call_rounded, color: AppColors.gemEmerald),
-            tooltip: '1v1 Voice Call (120 💎/m)',
+            tooltip: '1v1 Voice Call (120 🪙/m)',
             onPressed: () {
               Navigator.push(
                 context,
@@ -61,7 +64,7 @@ class _ConversationPageState extends State<ConversationPage> {
           ),
           IconButton(
             icon: const Icon(Icons.videocam_rounded, color: AppColors.goldCoin),
-            tooltip: '1v1 Video Call (240 💎/m)',
+            tooltip: '1v1 Video Call (240 🪙/m)',
             onPressed: () {
               Navigator.push(
                 context,
@@ -134,8 +137,8 @@ class _ConversationPageState extends State<ConversationPage> {
                       controller: _controller,
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
-                        hintText: 'Type a message...',
-                        hintStyle: const TextStyle(color: Colors.white38),
+                        hintText: 'Type a message (${ChatBloc.messageCoinCost.toInt()} 🪙/msg)...',
+                        hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
                         filled: true,
                         fillColor: Colors.black26,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -151,12 +154,44 @@ class _ConversationPageState extends State<ConversationPage> {
                     icon: const Icon(Icons.send_rounded, color: AppColors.gemEmerald),
                     onPressed: () {
                       final txt = _controller.text.trim();
-                      if (txt.isNotEmpty) {
-                        context.read<ChatBloc>().add(
-                              SendDirectMessageEvent(chatId: widget.chat.id, text: txt),
-                            );
-                        _controller.clear();
+                      if (txt.isEmpty) return;
+
+                      final profileBloc = context.read<ProfileBloc>();
+                      final currentCoins = profileBloc.state.profile.coinBalance;
+                      if (currentCoins < ChatBloc.messageCoinCost) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Insufficient coins! Sending a message costs ${ChatBloc.messageCoinCost.toInt()} 🪙.'),
+                            backgroundColor: Colors.redAccent,
+                            action: SnackBarAction(
+                              label: 'Top Up',
+                              textColor: Colors.white,
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const CoinsWalletPage()),
+                                );
+                              },
+                            ),
+                          ),
+                        );
+                        return;
                       }
+
+                      // Deduct coins & credit to Admin Revenue
+                      profileBloc.add(
+                        DeductCoinsEvent(
+                          amount: ChatBloc.messageCoinCost,
+                          sourceType: 'chat_charge',
+                          description: 'Direct text to ${widget.chat.title}',
+                          referenceId: widget.chat.id,
+                        ),
+                      );
+
+                      context.read<ChatBloc>().add(
+                            SendDirectMessageEvent(chatId: widget.chat.id, text: txt),
+                          );
+                      _controller.clear();
                     },
                   ),
                 ],

@@ -3,9 +3,11 @@ import 'dart:math';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:livekit_client/livekit_client.dart';
 import '../../../../core/config/auth_session_manager.dart';
-import '../../../../core/config/supabase_config.dart';
+import '../../../../core/config/r2_config.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/livekit_audio_service.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../../../profile/presentation/bloc/profile_event.dart';
@@ -36,11 +38,13 @@ class OneOnOneCallPage extends StatefulWidget {
 
 class _OneOnOneCallPageState extends State<OneOnOneCallPage>
     with TickerProviderStateMixin {
-  // Call State
+  // Call & Streaming State
   bool _isConnected = false;
   int _secondsElapsed = 0;
   Timer? _callTimer;
-  int _totalGemsDeducted = 0;
+  int _totalCoinsDeducted = 0;
+  final LiveKitAudioService _liveKitService = LiveKitAudioService();
+  bool _isLiveKitConnected = false;
 
   // Audio / Video Controls
   bool _isMuted = false;
@@ -61,6 +65,9 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   late Animation<double> _pulseAnimation;
   late AnimationController _waveController;
 
+  int get _perMinuteCoinRate =>
+      widget.isVideoCall ? widget.gemsPerMinute : (widget.gemsPerMinute ~/ 2);
+
   @override
   void initState() {
     super.initState();
@@ -79,26 +86,66 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
       duration: const Duration(milliseconds: 1200),
     )..repeat();
 
-    // Simulate connection delay for authentic mobile experience
-    Future.delayed(const Duration(milliseconds: 1200), () {
-      if (mounted) {
-        setState(() => _isConnected = true);
-        _startCallTimerAndBilling();
-      }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initializeCallAndStream();
     });
+  }
+
+  Future<void> _initializeCallAndStream() async {
+    if (!mounted) return;
+    final profileBloc = context.read<ProfileBloc>();
+    final balance = profileBloc.state.profile.coinBalance;
+    final rate = _perMinuteCoinRate;
+
+    if (balance < rate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Insufficient coins! You need at least $rate 🪙/min to start this call.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      Navigator.pop(context);
+      return;
+    }
+
+    final myId = AuthSessionManager.currentUserId ?? 'caller_${DateTime.now().millisecondsSinceEpoch}';
+    final myName = profileBloc.state.profile.nickname;
+    final sortedIds = [myId, widget.calleeId]..sort();
+    final callRoomId = 'call_${sortedIds.join('_')}';
+
+    _liveKitService.onTracksChanged = () {
+      if (mounted) setState(() {});
+    };
+
+    final ok = await _liveKitService.connect(
+      roomId: callRoomId,
+      userId: myId,
+      userName: myName.isNotEmpty ? myName : 'Caller',
+      enableAudioOnJoin: true,
+      enableVideoOnJoin: widget.isVideoCall,
+    );
+
+    if (mounted) {
+      setState(() {
+        _isLiveKitConnected = ok;
+        _isConnected = true;
+      });
+      _startCallTimerAndBilling();
+    }
   }
 
   @override
   void dispose() {
     _callTimer?.cancel();
+    _liveKitService.disconnect();
     _pulseController.dispose();
     _waveController.dispose();
     super.dispose();
   }
 
   void _startCallTimerAndBilling() {
-    // Initial 1st minute charge upon connection
-    _deductGemsCycle();
+    // Initial 1st minute coin charge -> Admin Revenue
+    _deductCoinsCycle();
 
     _callTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
@@ -106,52 +153,39 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
         _secondsElapsed++;
       });
 
-      // Deduct gems on every full minute elapsed
+      // Deduct coins on every full minute elapsed
       if (_secondsElapsed > 0 && _secondsElapsed % 60 == 0) {
-        _deductGemsCycle();
+        _deductCoinsCycle();
       }
     });
   }
 
-  Future<void> _deductGemsCycle() async {
-    final rate = widget.isVideoCall ? widget.gemsPerMinute : (widget.gemsPerMinute ~/ 2);
+  Future<void> _deductCoinsCycle() async {
+    if (!mounted) return;
+    final rate = _perMinuteCoinRate;
     final profileBloc = context.read<ProfileBloc>();
-    final currentGemBalance = profileBloc.state.profile.gemBalance;
+    final currentCoinBalance = profileBloc.state.profile.coinBalance;
 
-    if (currentGemBalance < rate && currentGemBalance > 0) {
+    if (currentCoinBalance < rate) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '⚠️ Low Gems balance! You have ${currentGemBalance.toInt()} Gems left ($rate Gems/min).',
-          ),
-          backgroundColor: Colors.orange.shade800,
-          duration: const Duration(seconds: 4),
+        const SnackBar(
+          content: Text('Call ended: insufficient coins for the next minute.'),
+          backgroundColor: Colors.redAccent,
         ),
       );
-    } else if (currentGemBalance <= 0) {
-      // In demo/test mode, allow or gently warn
-      debugPrint('[1v1 Call] Gems balance zero or negative: $currentGemBalance');
+      _endCall();
+      return;
     }
 
-    final newGems = max(0.0, currentGemBalance - rate);
-    _totalGemsDeducted += rate;
-
+    _totalCoinsDeducted += rate;
     profileBloc.add(
-      ProfileBalancesUpdatedFromRealtimeEvent(gemBalance: newGems),
+      DeductCoinsEvent(
+        amount: rate.toDouble(),
+        sourceType: 'call_charge',
+        description: '${widget.isVideoCall ? "1v1 Video Call" : "1v1 Voice Call"} with ${widget.calleeName}',
+        referenceId: widget.calleeId,
+      ),
     );
-
-    // Sync to Supabase
-    try {
-      final uid = AuthSessionManager.currentUserId;
-      if (uid != null && uid.isNotEmpty) {
-        await SupabaseConfig.client
-            .from('profiles')
-            .update({'gem_balance': newGems})
-            .eq('id', uid);
-      }
-    } catch (e) {
-      debugPrint('[1v1 Call] Failed to deduct gems in Supabase: $e');
-    }
   }
 
   String _formatCallDuration(int totalSeconds) {
@@ -206,7 +240,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Duration: ${_formatCallDuration(_secondsElapsed)}  •  Spent: $_totalGemsDeducted 💎',
+                    'Duration: ${_formatCallDuration(_secondsElapsed)}  •  Spent: $_totalCoinsDeducted 🪙',
                     style: const TextStyle(color: AppColors.goldCoin, fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 16),
@@ -660,7 +694,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
               ),
             ),
 
-            // Gems Billing Rate Pill
+            // Coins Billing Rate Pill
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
@@ -677,7 +711,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
               ),
               child: Row(
                 children: [
-                  const Text('💎', style: TextStyle(fontSize: 12)),
+                  const Text('🪙', style: TextStyle(fontSize: 12)),
                   const SizedBox(width: 4),
                   Text(
                     '$rate/m',
@@ -697,14 +731,23 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   }
 
   Widget _buildRemoteVideoViewport() {
+    final remoteTracks = _liveKitService.remoteVideoTracks;
+    final safeAvatar = widget.calleeAvatar.isNotEmpty
+        ? R2Config.getWebSafeUrl(widget.calleeAvatar)
+        : '';
+
     return SizedBox.expand(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Remote Host Visual simulation (fallback image or gradient)
-          if (widget.calleeAvatar.isNotEmpty)
+          if (remoteTracks.isNotEmpty)
+            VideoTrackRenderer(
+              remoteTracks.first,
+              fit: VideoViewFit.cover,
+            )
+          else if (safeAvatar.isNotEmpty && !safeAvatar.startsWith('royal_avatar://'))
             CachedNetworkImage(
-              imageUrl: widget.calleeAvatar,
+              imageUrl: safeAvatar,
               fit: BoxFit.cover,
               placeholder: (_, __) => Container(color: const Color(0xFF07241C)),
               errorWidget: (_, __, ___) => _buildFallbackVisual(),
@@ -924,6 +967,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   }
 
   Widget _buildLocalPipWindow() {
+    final localTrack = _liveKitService.localVideoTrack;
     return Positioned(
       top: MediaQuery.of(context).padding.top + 70,
       right: 16,
@@ -953,27 +997,34 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // Camera simulation
-                Container(
-                  color: const Color(0xFF0E382D),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isFrontCamera ? Icons.face_rounded : Icons.camera_rear_rounded,
-                          color: AppColors.gemEmerald,
-                          size: 32,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _isFrontCamera ? 'Front Cam' : 'Rear Cam',
-                          style: const TextStyle(color: Colors.white70, fontSize: 10),
-                        ),
-                      ],
+                if (localTrack != null && _isVideoEnabled)
+                  VideoTrackRenderer(
+                    localTrack,
+                    fit: VideoViewFit.cover,
+                  )
+                else
+                  Container(
+                    color: const Color(0xFF0E382D),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _isFrontCamera ? Icons.face_rounded : Icons.camera_rear_rounded,
+                            color: AppColors.gemEmerald,
+                            size: 32,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _isLiveKitConnected
+                                ? (_isFrontCamera ? 'Live Cam' : 'Rear Cam')
+                                : (_isFrontCamera ? 'Front Cam' : 'Rear Cam'),
+                            style: const TextStyle(color: Colors.white70, fontSize: 10),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
                 Positioned(
                   bottom: 4,
                   right: 4,
@@ -1040,7 +1091,11 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
               label: _isMuted ? 'Muted' : 'Mic On',
               isActive: !_isMuted,
               activeColor: Colors.white24,
-              onTap: () => setState(() => _isMuted = !_isMuted),
+              onTap: () async {
+                final nextMuted = !_isMuted;
+                setState(() => _isMuted = nextMuted);
+                await _liveKitService.setMicrophoneMuted(nextMuted);
+              },
             ),
 
             // 2. Speaker Toggle
@@ -1062,14 +1117,18 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
               onTap: _showBeautyFilterSheet,
             ),
 
-            // 4. Video Toggle (for video calls) or Flip
+            // 4. Video Toggle (for video calls)
             if (widget.isVideoCall)
               _buildCircleButton(
                 icon: _isVideoEnabled ? Icons.videocam_rounded : Icons.videocam_off_rounded,
                 label: _isVideoEnabled ? 'Video' : 'Off',
                 isActive: _isVideoEnabled,
                 activeColor: Colors.white24,
-                onTap: () => setState(() => _isVideoEnabled = !_isVideoEnabled),
+                onTap: () async {
+                  final nextVideo = !_isVideoEnabled;
+                  setState(() => _isVideoEnabled = nextVideo);
+                  await _liveKitService.setCameraEnabled(nextVideo);
+                },
               ),
 
             // 5. End Call Button

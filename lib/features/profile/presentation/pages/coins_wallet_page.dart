@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
@@ -409,7 +410,6 @@ class _PaymentCheckoutSheet extends StatefulWidget {
 }
 
 class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
-  String _selectedCountry = 'BD'; // 'BD' or 'IN'
   String _selectedMethod = 'bKash';
   bool _isProcessing = false;
   final TextEditingController _senderController = TextEditingController();
@@ -422,42 +422,48 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
     super.dispose();
   }
 
-  final Map<String, List<Map<String, String>>> _countryMethods = {
-    'BD': [
-      {
-        'name': 'bKash',
-        'icon': '📱',
-        'desc': 'Send Money to Admin Personal',
-        'adminNumber': '01812345678',
-      },
-      {
-        'name': 'Nagad',
-        'icon': '⚡',
-        'desc': 'Send Money to Admin Personal',
-        'adminNumber': '01912345678',
-      },
-    ],
-    'IN': [
-      {
-        'name': 'Google Pay',
-        'icon': '💳',
-        'desc': 'Instant GPay / UPI Transfer',
-        'adminNumber': 'gamegala.pay@oksbi',
-      },
-      {
-        'name': 'Paytm',
-        'icon': '💰',
-        'desc': 'Paytm Wallet or UPI Transfer',
-        'adminNumber': 'gamegala.pay@paytm',
-      },
-      {
-        'name': 'PhonePe',
-        'icon': '🟣',
-        'desc': 'PhonePe UPI Direct Transfer',
-        'adminNumber': 'gamegala.pay@ybl',
-      },
-    ],
-  };
+  final List<Map<String, String>> _paymentMethods = [
+    {
+      'name': 'bKash',
+      'icon': '📱',
+      'desc': 'Send Money to Admin Personal',
+      'adminNumber': '01812345678',
+      'inputLabel': 'Your Sender bKash Number (11 digits)',
+      'hint': '01XXXXXXXXX',
+    },
+    {
+      'name': 'Nagad',
+      'icon': '⚡',
+      'desc': 'Send Money to Admin Personal',
+      'adminNumber': '01912345678',
+      'inputLabel': 'Your Sender Nagad Number (11 digits)',
+      'hint': '01XXXXXXXXX',
+    },
+    {
+      'name': 'Google Pay',
+      'icon': '💳',
+      'desc': 'Instant GPay / UPI Transfer',
+      'adminNumber': 'gamegala.pay@oksbi',
+      'inputLabel': 'Your Sender Phone / UPI ID',
+      'hint': '9876543210 or yourname@upi',
+    },
+    {
+      'name': 'Paytm',
+      'icon': '💰',
+      'desc': 'Paytm Wallet or UPI Transfer',
+      'adminNumber': 'gamegala.pay@paytm',
+      'inputLabel': 'Your Sender Phone / UPI ID',
+      'hint': '9876543210 or yourname@upi',
+    },
+    {
+      'name': 'PhonePe',
+      'icon': '🟣',
+      'desc': 'PhonePe UPI Direct Transfer',
+      'adminNumber': 'gamegala.pay@ybl',
+      'inputLabel': 'Your Sender Phone / UPI ID',
+      'hint': '9876543210 or yourname@upi',
+    },
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -465,10 +471,9 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
     final bonus = widget.pkg['bonus'] as String;
     final price = widget.pkg['price'] as String;
     final rawAmount = widget.pkg['raw'] as double;
-    final methods = _countryMethods[_selectedCountry]!;
-    final selectedMethodData = methods.firstWhere(
+    final selectedMethodData = _paymentMethods.firstWhere(
       (m) => m['name'] == _selectedMethod,
-      orElse: () => methods.first,
+      orElse: () => _paymentMethods.first,
     );
 
     return SingleChildScrollView(
@@ -549,111 +554,70 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
             ),
             const SizedBox(height: 14),
 
-            // Country Selector Tab
-            Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _selectedCountry = 'BD';
-                        _selectedMethod = 'bKash';
-                      });
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: _selectedCountry == 'BD' ? const Color(0xFF16A34A).withValues(alpha: 0.1) : Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: _selectedCountry == 'BD' ? const Color(0xFF16A34A) : Colors.grey.shade300,
-                        ),
-                      ),
-                      child: const Center(
-                        child: Text(
-                          '🇧🇩 Bangladesh',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _selectedCountry = 'IN';
-                        _selectedMethod = 'Google Pay';
-                      });
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: _selectedCountry == 'IN' ? const Color(0xFF16A34A).withValues(alpha: 0.1) : Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: _selectedCountry == 'IN' ? const Color(0xFF16A34A) : Colors.grey.shade300,
-                        ),
-                      ),
-                      child: const Center(
-                        child: Text(
-                          '🇮🇳 India',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            // Unified Payment Method Dropdown (No Country Mention)
+            const Text(
+              'Payment Method',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF475569),
+              ),
             ),
-            const SizedBox(height: 12),
-
-            // Payment Methods List
-            ...List.generate(methods.length, (i) {
-              final m = methods[i];
-              final isSel = _selectedMethod == m['name'];
-
-              return GestureDetector(
-                onTap: () => setState(() => _selectedMethod = m['name']!),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: isSel ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isSel ? const Color(0xFF16A34A) : Colors.grey.shade200,
-                      width: isSel ? 1.5 : 1,
-                    ),
-                  ),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              value: _selectedMethod,
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFF16A34A), width: 1.5),
+                ),
+              ),
+              dropdownColor: Colors.white,
+              items: _paymentMethods.map((m) {
+                return DropdownMenuItem<String>(
+                  value: m['name'],
                   child: Row(
                     children: [
-                      Text(m['icon']!, style: const TextStyle(fontSize: 20)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              m['name']!,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                            Text(
-                              m['desc']!,
-                              style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
-                            ),
-                          ],
+                      Text(m['icon']!, style: const TextStyle(fontSize: 18)),
+                      const SizedBox(width: 10),
+                      Text(
+                        m['name']!,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: Color(0xFF0F172A),
                         ),
                       ),
-                      if (isSel)
-                        const Icon(Icons.check_circle_rounded, color: Color(0xFF16A34A), size: 20),
+                      const SizedBox(width: 8),
+                      Text(
+                        '(${m['desc']})',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
                     ],
                   ),
-                ),
-              );
-            }),
-            const SizedBox(height: 8),
+                );
+              }).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() => _selectedMethod = val);
+                }
+              },
+            ),
+            const SizedBox(height: 12),
 
             // Official Admin Recipient Card
             Container(
@@ -666,24 +630,26 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Send $price to Official Admin $_selectedMethod:',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        selectedMethodData['adminNumber'] ?? '',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF0F172A),
-                          letterSpacing: 0.5,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Send $price to Official Admin $_selectedMethod:',
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 2),
+                        Text(
+                          selectedMethodData['adminNumber'] ?? '',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF0F172A),
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
@@ -698,6 +664,7 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
                     label: const Text('Copy', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                     onPressed: () {
                       final numToCopy = selectedMethodData['adminNumber'] ?? '';
+                      Clipboard.setData(ClipboardData(text: numToCopy));
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text('Copied $numToCopy to clipboard!')),
                       );
@@ -712,11 +679,9 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
             TextField(
               controller: _senderController,
               decoration: InputDecoration(
-                labelText: _selectedCountry == 'BD'
-                    ? 'Your Sender $_selectedMethod Number (11 digits)'
-                    : 'Your Sender Phone / UPI ID',
+                labelText: selectedMethodData['inputLabel'],
                 labelStyle: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                hintText: _selectedCountry == 'BD' ? '01XXXXXXXXX' : '9876543210 or yourname@upi',
+                hintText: selectedMethodData['hint'],
                 hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -778,11 +743,10 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
 
                       if (!context.mounted) return;
 
-                      final countryLabel = _selectedCountry == 'BD' ? '🇧🇩 BD' : '🇮🇳 IN';
                       context.read<ProfileBloc>().add(
                             RechargeCoinsEvent(
                               rawAmount,
-                              gateway: '$_selectedMethod ($countryLabel - Sender: $sender, Trx: $trxId)',
+                              gateway: '$_selectedMethod (Sender: $sender, Trx: $trxId)',
                               packageTitle: 'Top-up $coins Coins ($price)',
                             ),
                           );

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Configuration for Cloudflare R2 Object Storage.
 /// 
 /// Account ID: c6c6c97eea5025ec4aca78fa9e80c60d
@@ -29,5 +31,18 @@ class R2Config {
     }
     final cleanKey = key.startsWith('/') ? key.substring(1) : key;
     return '$publicDevUrl/$cleanKey';
+  }
+
+  /// Returns a browser/CORS-safe URL when running on localhost web preview,
+  /// or the direct Cloudflare R2 CDN URL on mobile/production.
+  static String getWebSafeUrl(String urlOrKey) {
+    final fullUrl = getPublicUrl(urlOrKey);
+    if (kIsWeb &&
+        (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1') &&
+        fullUrl.startsWith(publicDevUrl)) {
+      final key = fullUrl.substring(publicDevUrl.length).replaceFirst(RegExp(r'^/'), '');
+      return '${Uri.base.origin}/api/storage/file?key=${Uri.encodeComponent(key)}';
+    }
+    return fullUrl;
   }
 }

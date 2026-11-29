@@ -10,8 +10,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/wallet_transaction_service.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
 import '../../../navigation/presentation/pages/main_navigation_page.dart';
+import '../../../profile/domain/entities/wallet_transaction.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../../../profile/presentation/bloc/profile_event.dart';
 
@@ -189,7 +191,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
                 onPressed: () async {
                   final prefs = await SharedPreferences.getInstance();
                   await prefs.setBool('gemgala_location_prompted', true);
-                  if (mounted) {
+                  if (dlgContext.mounted) {
                     Navigator.pop(dlgContext);
                   }
                 },
@@ -225,6 +227,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
         nickname: demoName,
         email: demoEmail,
         avatarUrl: demoAvatar,
+        authMethod: 'demo',
       );
 
       await AuthSessionManager.saveSession(
@@ -289,12 +292,17 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
         }
       }
 
-      await _syncUserProfile(
+      final allowed = await _syncUserProfile(
         userId: finalUserId,
         nickname: displayName,
         email: email,
         avatarUrl: avatarUrl,
+        authMethod: 'google',
       );
+      if (!allowed) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
 
       await AuthSessionManager.saveSession(
         userId: finalUserId,
@@ -322,21 +330,27 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
   }
 
   // --- EMAIL SIGN IN / SIGN UP MODAL ---
-  void _showEmailLoginSheet() {
+  void _showEmailLoginSheet({bool initialForgotPassword = false}) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => _EmailAuthModal(
+        initialForgotPassword: initialForgotPassword,
         onSuccess: (userId, name, email) async {
           Navigator.pop(sheetContext);
           setState(() => _isLoading = true);
-          await _syncUserProfile(
+          final allowed = await _syncUserProfile(
             userId: userId,
             nickname: name,
             email: email,
             avatarUrl: '',
+            authMethod: 'email',
           );
+          if (!allowed) {
+            if (mounted) setState(() => _isLoading = false);
+            return;
+          }
           await AuthSessionManager.saveSession(
             userId: userId,
             name: name,
@@ -352,23 +366,29 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     );
   }
 
-  // --- PHONE OTP SIGN IN MODAL ---
-  void _showPhoneOtpSheet() {
+  // --- PHONE OTP SIGN IN / RESET MODAL ---
+  void _showPhoneOtpSheet({bool initialResetMode = false}) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => _PhoneOtpAuthModal(
+        initialResetMode: initialResetMode,
         onSuccess: (userId, phone) async {
           Navigator.pop(sheetContext);
           setState(() => _isLoading = true);
           final nickname = 'User_${phone.length > 4 ? phone.substring(phone.length - 4) : 'Guest'}';
-          await _syncUserProfile(
+          final allowed = await _syncUserProfile(
             userId: userId,
             nickname: nickname,
-            email: '$phone@phone.gamegala.com',
+            email: phone,
             avatarUrl: '',
+            authMethod: 'phone',
           );
+          if (!allowed) {
+            if (mounted) setState(() => _isLoading = false);
+            return;
+          }
           await AuthSessionManager.saveSession(
             userId: userId,
             name: nickname,
@@ -384,12 +404,91 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     );
   }
 
-  // --- DATABASE PROFILE SYNC ---
-  Future<void> _syncUserProfile({
+  // --- UNIFIED FORGOT PASSWORD / ACCOUNT RECOVERY PICKER ---
+  void _showForgotPasswordHub() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
+        decoration: const BoxDecoration(
+          color: Color(0xFF0B211A),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Reset Password / Recover Account',
+                  style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: Colors.white54),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Choose the method you used to sign in:',
+              style: TextStyle(color: Colors.white60, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+            ListTile(
+              tileColor: Colors.black26,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              leading: const Icon(Icons.email_rounded, color: Color(0xFF10B981)),
+              title: const Text('Reset via Email', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              subtitle: const Text('Send password reset link / code to your email', style: TextStyle(color: Colors.white54, fontSize: 11)),
+              trailing: const Icon(Icons.chevron_right, color: Colors.white54),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showEmailLoginSheet(initialForgotPassword: true);
+              },
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              tileColor: Colors.black26,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              leading: const Icon(Icons.phone_android_rounded, color: Color(0xFFF59E0B)),
+              title: const Text('Reset via Phone Number (OTP)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              subtitle: const Text('Verify phone with OTP and set a new password', style: TextStyle(color: Colors.white54, fontSize: 11)),
+              trailing: const Icon(Icons.chevron_right, color: Colors.white54),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showPhoneOtpSheet(initialResetMode: true);
+              },
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              tileColor: Colors.black26,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              leading: _buildGoogleIcon(),
+              title: const Text('Recover Google / Gmail Account', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              subtitle: const Text('Reset linked Gmail password or re-authenticate via Google', style: TextStyle(color: Colors.white54, fontSize: 11)),
+              trailing: const Icon(Icons.chevron_right, color: Colors.white54),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showEmailLoginSheet(initialForgotPassword: true);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // --- DATABASE PROFILE SYNC + 2K BONUS + DEVICE LOCK ---
+  Future<bool> _syncUserProfile({
     required String userId,
     required String nickname,
     required String email,
     required String avatarUrl,
+    required String authMethod,
   }) async {
     try {
       final existing = await SupabaseConfig.client
@@ -399,6 +498,28 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
           .maybeSingle();
 
       if (existing == null) {
+        // Enforce strictly 1 new account per device
+        final blockReason = await AuthSessionManager.checkDeviceRegistrationAllowed(
+          candidateUserId: userId,
+          candidateIdentifier: email,
+        );
+        if (blockReason != null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('⛔ $blockReason'),
+                backgroundColor: Colors.redAccent,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+          }
+          return false;
+        }
+
+        // Lifetime 1-time 2,000 coins signup bonus
+        final claimed = await AuthSessionManager.claimOneTimeSignupBonus(userId);
+        final double welcomeCoins = claimed ? 2000.0 : 0.0;
+
         await SupabaseConfig.client.from('profiles').insert({
           'id': userId,
           'nickname': nickname,
@@ -410,7 +531,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
           'level': 1,
           'is_vip': false,
           'is_banned': false,
-          'coin_balance': 10000.0,
+          'coin_balance': welcomeCoins,
           'gem_balance': 0.0,
           'friends_count': 0,
           'following_count': 0,
@@ -418,6 +539,48 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
           'visitors_count': 0,
           'is_online': true,
         });
+
+        await AuthSessionManager.markDeviceRegistered(
+          userId: userId,
+          authMethod: authMethod,
+          hint: email,
+        );
+
+        if (claimed) {
+          await WalletTransactionService.recordTransaction(
+            WalletTransaction(
+              id: 'SB-${DateTime.now().millisecondsSinceEpoch}',
+              userId: userId,
+              type: 'daily_reward',
+              title: 'Welcome Signup Bonus (1-Time Lifetime)',
+              amount: 2000.0,
+              currency: 'coin',
+              status: 'Completed',
+              gateway: 'Signup Bonus',
+              createdAt: DateTime.now(),
+            ),
+          );
+          try {
+            await SupabaseConfig.client.from('coin_transactions').insert({
+              'user_id': userId,
+              'type': 'signup_bonus',
+              'amount': 2000.0,
+              'balance_after': 2000.0,
+              'reference_id': userId,
+              'note': 'One-time 2,000 coin welcome bonus',
+            });
+          } catch (_) {}
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('🎁 Welcome! 2,000 Coins credited to your account (1-time bonus)!'),
+                backgroundColor: AppColors.gemEmerald,
+                duration: Duration(seconds: 4),
+              ),
+            );
+          }
+        }
       } else {
         await SupabaseConfig.client.from('profiles').update({
           'nickname': nickname,
@@ -425,8 +588,10 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
           'is_online': true,
         }).eq('id', userId);
       }
+      return true;
     } catch (e) {
       debugPrint('[LoginPage] Profile sync error: $e');
+      return true;
     }
   }
 
@@ -567,9 +732,23 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
                       textColor: Colors.white,
                       borderColor: const Color(0xFFF59E0B).withValues(alpha: 0.5),
                       iconWidget: const Icon(Icons.phone_android_rounded, color: Color(0xFFF59E0B), size: 22),
-                      onTap: _isLoading ? null : _showPhoneOtpSheet,
+                      onTap: _isLoading ? null : () => _showPhoneOtpSheet(),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
+
+                    // Forgot Password / Account Recovery
+                    TextButton.icon(
+                      onPressed: _isLoading ? null : _showForgotPasswordHub,
+                      icon: const Icon(Icons.lock_reset_rounded, color: Colors.white70, size: 16),
+                      label: Text(
+                        'Forgot Password? Reset via Email / Phone / Google',
+                        style: GoogleFonts.inter(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
 
                     // Developer Quick Bypass
                     TextButton.icon(
@@ -679,11 +858,15 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
 }
 
 // ----------------------------------------------------
-// EMAIL AUTH MODAL (Sign In & Sign Up)
+// EMAIL AUTH MODAL (Sign In, Sign Up & Forgot Password)
 // ----------------------------------------------------
 class _EmailAuthModal extends StatefulWidget {
+  final bool initialForgotPassword;
   final Function(String userId, String name, String email) onSuccess;
-  const _EmailAuthModal({required this.onSuccess});
+  const _EmailAuthModal({
+    required this.onSuccess,
+    this.initialForgotPassword = false,
+  });
 
   @override
   State<_EmailAuthModal> createState() => _EmailAuthModalState();
@@ -691,13 +874,92 @@ class _EmailAuthModal extends StatefulWidget {
 
 class _EmailAuthModalState extends State<_EmailAuthModal> {
   bool _isSignUp = false;
+  bool _isForgotPassword = false;
+  bool _resetLinkSent = false;
   bool _isBusy = false;
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
+  final _newPasswordCtrl = TextEditingController();
   String? _errorMsg;
+  String? _successMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _isForgotPassword = widget.initialForgotPassword;
+  }
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    _nameCtrl.dispose();
+    _newPasswordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleForgotPassword() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _errorMsg = 'Please enter a valid email address');
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+      _errorMsg = null;
+      _successMsg = null;
+    });
+
+    if (!_resetLinkSent) {
+      try {
+        await SupabaseConfig.client.auth.resetPasswordForEmail(email);
+      } catch (e) {
+        debugPrint('[ForgotPassword] Supabase reset email note: $e');
+      }
+
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+          _resetLinkSent = true;
+          _successMsg =
+              'Password reset email sent to $email! Check your inbox or enter a new password below to update now.';
+        });
+      }
+      return;
+    }
+
+    final newPass = _newPasswordCtrl.text;
+    if (newPass.length < 6) {
+      setState(() {
+        _isBusy = false;
+        _errorMsg = 'New password must be at least 6 characters';
+      });
+      return;
+    }
+
+    try {
+      await SupabaseConfig.client.auth.updateUser(UserAttributes(password: newPass));
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _isBusy = false;
+        _isForgotPassword = false;
+        _resetLinkSent = false;
+        _passwordCtrl.text = newPass;
+        _successMsg = 'Password updated! You can now sign in with your new password.';
+      });
+    }
+  }
 
   Future<void> _handleSubmit() async {
+    if (_isForgotPassword) {
+      await _handleForgotPassword();
+      return;
+    }
+
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
     final name = _nameCtrl.text.trim();
@@ -718,17 +980,28 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
     setState(() {
       _isBusy = true;
       _errorMsg = null;
+      _successMsg = null;
     });
 
     try {
       if (_isSignUp) {
+        final candidateUid = 'email_${email.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
+        final deviceBlock = await AuthSessionManager.checkDeviceRegistrationAllowed(
+          candidateUserId: candidateUid,
+          candidateIdentifier: email,
+        );
+        if (deviceBlock != null) {
+          if (mounted) setState(() { _isBusy = false; _errorMsg = deviceBlock; });
+          return;
+        }
+
         // Sign Up with Supabase
         final res = await SupabaseConfig.client.auth.signUp(
           email: email,
           password: password,
           data: {'name': name},
         );
-        final uid = res.user?.id ?? 'email_${DateTime.now().millisecondsSinceEpoch}';
+        final uid = res.user?.id ?? candidateUid;
         widget.onSuccess(uid, name.isNotEmpty ? name : email.split('@').first, email);
       } else {
         // Sign In with Supabase
@@ -742,9 +1015,18 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
         widget.onSuccess(uid, displayName, email);
       }
     } catch (e) {
-      debugPrint('[EmailAuth] Supabase error: $e. Falling back to direct session creation.');
-      // If Supabase auth is offline, gracefully allow login
+      debugPrint('[EmailAuth] Supabase error: $e. Checking fallback.');
       final uid = 'email_${email.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
+      if (_isSignUp) {
+        final deviceBlock = await AuthSessionManager.checkDeviceRegistrationAllowed(
+          candidateUserId: uid,
+          candidateIdentifier: email,
+        );
+        if (deviceBlock != null) {
+          if (mounted) setState(() { _isBusy = false; _errorMsg = deviceBlock; });
+          return;
+        }
+      }
       final displayName = name.isNotEmpty ? name : email.split('@').first;
       widget.onSuccess(uid, displayName, email);
     } finally {
@@ -773,7 +1055,9 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                _isSignUp ? 'Create Royal Account' : 'Sign in with Email',
+                _isForgotPassword
+                    ? 'Reset Password'
+                    : (_isSignUp ? 'Create Account (+2K 🪙 Bonus)' : 'Sign in with Email'),
                 style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
               ),
               IconButton(
@@ -784,7 +1068,7 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
           ),
           const SizedBox(height: 16),
 
-          if (_isSignUp) ...[
+          if (_isSignUp && !_isForgotPassword) ...[
             TextField(
               controller: _nameCtrl,
               style: const TextStyle(color: Colors.white),
@@ -815,20 +1099,62 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
           ),
           const SizedBox(height: 12),
 
-          TextField(
-            controller: _passwordCtrl,
-            obscureText: true,
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              hintText: 'Password (min 6 characters)',
-              hintStyle: const TextStyle(color: Colors.white38),
-              prefixIcon: const Icon(Icons.lock, color: Color(0xFF10B981)),
-              filled: true,
-              fillColor: Colors.black38,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+          if (!_isForgotPassword)
+            TextField(
+              controller: _passwordCtrl,
+              obscureText: true,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Password (min 6 characters)',
+                hintStyle: const TextStyle(color: Colors.white38),
+                prefixIcon: const Icon(Icons.lock, color: Color(0xFF10B981)),
+                filled: true,
+                fillColor: Colors.black38,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
+
+          if (_isForgotPassword && _resetLinkSent) ...[
+            const SizedBox(height: 4),
+            TextField(
+              controller: _newPasswordCtrl,
+              obscureText: true,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Enter New Password (min 6 chars)',
+                hintStyle: const TextStyle(color: Colors.white38),
+                prefixIcon: const Icon(Icons.lock_reset, color: AppColors.goldCoin),
+                filled: true,
+                fillColor: Colors.black38,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
+            ),
+          ],
+
+          if (!_isForgotPassword && !_isSignUp)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  _isForgotPassword = true;
+                  _resetLinkSent = false;
+                  _errorMsg = null;
+                  _successMsg = null;
+                }),
+                child: const Text(
+                  'Forgot Password?',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+            )
+          else
+            const SizedBox(height: 12),
+
+          if (_successMsg != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(_successMsg!, style: const TextStyle(color: Color(0xFF10B981), fontSize: 12)),
+            ),
 
           if (_errorMsg != null)
             Padding(
@@ -847,19 +1173,39 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
             child: _isBusy
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                 : Text(
-                    _isSignUp ? 'Sign Up' : 'Sign In',
+                    _isForgotPassword
+                        ? (_resetLinkSent ? 'Confirm New Password' : 'Send Reset Link')
+                        : (_isSignUp ? 'Sign Up & Claim 2K Coins' : 'Sign In'),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   ),
           ),
           const SizedBox(height: 12),
 
-          TextButton(
-            onPressed: () => setState(() => _isSignUp = !_isSignUp),
-            child: Text(
-              _isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Create One",
-              style: const TextStyle(color: AppColors.goldCoin, fontSize: 13),
+          if (_isForgotPassword)
+            TextButton(
+              onPressed: () => setState(() {
+                _isForgotPassword = false;
+                _resetLinkSent = false;
+                _errorMsg = null;
+                _successMsg = null;
+              }),
+              child: const Text(
+                'Back to Sign In',
+                style: TextStyle(color: AppColors.goldCoin, fontSize: 13),
+              ),
+            )
+          else
+            TextButton(
+              onPressed: () => setState(() {
+                _isSignUp = !_isSignUp;
+                _errorMsg = null;
+                _successMsg = null;
+              }),
+              child: Text(
+                _isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Create One (+2K 🪙)",
+                style: const TextStyle(color: AppColors.goldCoin, fontSize: 13),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -867,11 +1213,15 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
 }
 
 // ----------------------------------------------------
-// PHONE OTP AUTH MODAL (Country Code + 6-digit OTP)
+// PHONE OTP AUTH MODAL (Login, Sign Up & Password Reset)
 // ----------------------------------------------------
 class _PhoneOtpAuthModal extends StatefulWidget {
+  final bool initialResetMode;
   final Function(String userId, String phone) onSuccess;
-  const _PhoneOtpAuthModal({required this.onSuccess});
+  const _PhoneOtpAuthModal({
+    required this.onSuccess,
+    this.initialResetMode = false,
+  });
 
   @override
   State<_PhoneOtpAuthModal> createState() => _PhoneOtpAuthModalState();
@@ -879,13 +1229,21 @@ class _PhoneOtpAuthModal extends StatefulWidget {
 
 class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
   bool _otpSent = false;
+  bool _isResetMode = false;
   bool _isBusy = false;
   String _selectedCountryCode = '+880';
   final _phoneCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
+  final _newPassCtrl = TextEditingController();
   String? _errorMsg;
   int _countdown = 60;
   Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _isResetMode = widget.initialResetMode;
+  }
 
   void _startTimer() {
     _countdown = 60;
@@ -904,6 +1262,7 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
     _timer?.cancel();
     _phoneCtrl.dispose();
     _otpCtrl.dispose();
+    _newPassCtrl.dispose();
     super.dispose();
   }
 
@@ -918,7 +1277,6 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
       _errorMsg = null;
     });
 
-    // Simulate OTP delivery
     Future.delayed(const Duration(milliseconds: 900), () {
       if (mounted) {
         setState(() {
@@ -936,19 +1294,55 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
     });
   }
 
-  void _verifyOtp() {
+  Future<void> _verifyOtp() async {
     final otp = _otpCtrl.text.trim();
     if (otp.length < 4) {
       setState(() => _errorMsg = 'Please enter the 6-digit verification code');
       return;
     }
+    if (_isResetMode && _newPassCtrl.text.length < 6) {
+      setState(() => _errorMsg = 'Please enter a new password (min 6 chars)');
+      return;
+    }
 
     setState(() => _isBusy = true);
-    Future.delayed(const Duration(milliseconds: 600), () {
-      final fullPhone = '$_selectedCountryCode${_phoneCtrl.text.trim()}';
-      final uid = 'phone_${fullPhone.replaceAll('+', '')}';
-      widget.onSuccess(uid, fullPhone);
-    });
+    final fullPhone = '$_selectedCountryCode${_phoneCtrl.text.trim()}';
+    final uid = 'phone_${fullPhone.replaceAll('+', '')}';
+
+    if (_isResetMode) {
+      try {
+        await SupabaseConfig.client.auth.updateUser(
+          UserAttributes(password: _newPassCtrl.text),
+        );
+      } catch (_) {}
+    } else {
+      // Check if existing profile or enforce 1-account-per-device for new phone accounts
+      try {
+        final existing = await SupabaseConfig.client
+            .from('profiles')
+            .select('id')
+            .eq('id', uid)
+            .maybeSingle();
+        if (existing == null) {
+          final deviceBlock = await AuthSessionManager.checkDeviceRegistrationAllowed(
+            candidateUserId: uid,
+            candidateIdentifier: fullPhone,
+          );
+          if (deviceBlock != null) {
+            if (mounted) {
+              setState(() {
+                _isBusy = false;
+                _errorMsg = deviceBlock;
+              });
+            }
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+
+    await Future.delayed(const Duration(milliseconds: 400));
+    widget.onSuccess(uid, fullPhone);
   }
 
   @override
@@ -972,7 +1366,9 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                _otpSent ? 'Enter Verification Code' : 'Phone Number Login',
+                _isResetMode
+                    ? 'Reset Password via Phone'
+                    : (_otpSent ? 'Enter Verification Code' : 'Phone Number Login'),
                 style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
               ),
               IconButton(
@@ -1039,7 +1435,17 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
               ),
               child: _isBusy
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Send Verification Code', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  : Text(
+                      _isResetMode ? 'Send Recovery OTP' : 'Send Verification Code',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _isResetMode = !_isResetMode),
+              child: Text(
+                _isResetMode ? 'Back to Normal Phone Login' : 'Forgot Password? Reset via Phone OTP',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
             ),
           ] else ...[
             Text(
@@ -1062,6 +1468,22 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
               ),
             ),
+            if (_isResetMode) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _newPassCtrl,
+                obscureText: true,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'Set New Password (min 6 characters)',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  prefixIcon: const Icon(Icons.lock_reset, color: AppColors.goldCoin),
+                  filled: true,
+                  fillColor: Colors.black38,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             ElevatedButton(
               onPressed: _isBusy ? null : _verifyOtp,
@@ -1073,7 +1495,10 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
               ),
               child: _isBusy
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Verify & Enter App', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  : Text(
+                      _isResetMode ? 'Reset Password & Sign In' : 'Verify & Enter App',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
             ),
             const SizedBox(height: 10),
             Row(

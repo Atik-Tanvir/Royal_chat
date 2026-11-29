@@ -13,8 +13,10 @@ import '../../../profile/presentation/pages/coins_wallet_page.dart';
 import '../../../chat/presentation/pages/conversation_page.dart';
 import '../../../chat/domain/entities/chat_item.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:livekit_client/livekit_client.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/auth_session_manager.dart';
+import '../../../../core/config/r2_config.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../../../profile/presentation/bloc/profile_event.dart';
@@ -325,6 +327,14 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               });
             },
           )
+          .onBroadcast(
+            event: 'video_mode',
+            callback: (payload) {
+              if (!mounted) return;
+              final enabled = payload['enabled'] as bool? ?? false;
+              setState(() => _isVideoLiveMode = enabled);
+            },
+          )
           .subscribe();
     } catch (e) {
       debugPrint('[LiveAudioRoom] Realtime subscription error: $e');
@@ -409,6 +419,11 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       });
     };
 
+    _audioService.onTracksChanged = () {
+      if (!mounted) return;
+      setState(() {});
+    };
+
     final success = await _audioService.connect(
       roomId: 'room_${widget.room.id}',
       userId: currentUserId,
@@ -452,7 +467,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     final myName = profile.nickname.isNotEmpty ? profile.nickname : 'User';
     final myAvatar = profile.avatarUrl.isNotEmpty
         ? profile.avatarUrl
-        : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+        : R2Config.getPublicUrl('avatars/host_tania_royal.jpg');
 
     // Request microphone permission & enable mic via LiveKit WebRTC
     final micSuccess = await _audioService.enableMicrophone();
@@ -702,6 +717,16 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               .eq('id', _hostUserId);
         }
       }
+
+      // Record 30% platform gift fee as Admin Revenue
+      await WalletTransactionService.recordAdminCoinCharge(
+        payerUserId: currentUserId,
+        sourceType: 'gift_fee',
+        coinsCharged: cost * 0.30,
+        callerBalanceAfter: newBalance,
+        description: '30% platform gift fee ($giftName in ${widget.room.title})',
+        referenceId: widget.room.id,
+      );
 
       if (mounted) {
         context.read<ProfileBloc>().add(LoadUserProfileEvent());
@@ -1466,77 +1491,95 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       ),
       child: Stack(
         children: [
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedBuilder(
-                  animation: _pulseController,
-                  builder: (context, child) {
-                    return Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.cyanAccent.withValues(
-                            alpha: 0.4 + 0.6 * _pulseController.value,
-                          ),
-                          width: 2.5,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.cyanAccent.withValues(alpha: 0.3),
-                            blurRadius: 14,
-                          ),
-                        ],
-                      ),
-                      child: CustomAvatar(
-                        imageUrl: widget.room.hostAvatar,
-                        radius: 34,
-                        hasVipFrame: true,
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 6),
-                Row(
+          Builder(
+            builder: (context) {
+              final remoteVideos = _audioService.remoteVideoTracks;
+              final activeTrack = remoteVideos.isNotEmpty
+                  ? remoteVideos.first
+                  : _audioService.localVideoTrack;
+              if (activeTrack != null) {
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: SizedBox.expand(
+                    child: VideoTrackRenderer(
+                      activeTrack,
+                    ),
+                  ),
+                );
+              }
+              return Center(
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      widget.room.hostName,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    AnimatedBuilder(
+                      animation: _pulseController,
+                      builder: (context, child) {
+                        return Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.cyanAccent.withValues(
+                                alpha: 0.4 + 0.6 * _pulseController.value,
+                              ),
+                              width: 2.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.cyanAccent.withValues(alpha: 0.3),
+                                blurRadius: 14,
+                              ),
+                            ],
+                          ),
+                          child: CustomAvatar(
+                            imageUrl: widget.room.hostAvatar,
+                            radius: 34,
+                            hasVipFrame: true,
+                          ),
+                        );
+                      },
                     ),
-                    const SizedBox(width: 4),
-                    const RoyalBrandLogo(size: 16),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                AnimatedBuilder(
-                  animation: _waveController,
-                  builder: (context, child) {
-                    final val = _waveController.value;
-                    return Row(
+                    const SizedBox(height: 6),
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _buildEqBar(8 + val * 10, Colors.cyanAccent),
-                        const SizedBox(width: 3),
-                        _buildEqBar(12 + (1 - val) * 8, Colors.greenAccent),
-                        const SizedBox(width: 3),
-                        _buildEqBar(9 + val * 12, Colors.amberAccent),
-                        const SizedBox(width: 3),
-                        _buildEqBar(15 + (1 - val) * 6, Colors.pinkAccent),
-                        const SizedBox(width: 3),
-                        _buildEqBar(8 + val * 8, Colors.cyanAccent),
+                        Text(
+                          widget.room.hostName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const RoyalBrandLogo(size: 16),
                       ],
-                    );
-                  },
+                    ),
+                    const SizedBox(height: 4),
+                    AnimatedBuilder(
+                      animation: _waveController,
+                      builder: (context, child) {
+                        final val = _waveController.value;
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildEqBar(8 + val * 10, Colors.cyanAccent),
+                            const SizedBox(width: 3),
+                            _buildEqBar(12 + (1 - val) * 8, Colors.greenAccent),
+                            const SizedBox(width: 3),
+                            _buildEqBar(9 + val * 12, Colors.amberAccent),
+                            const SizedBox(width: 3),
+                            _buildEqBar(15 + (1 - val) * 6, Colors.pinkAccent),
+                            const SizedBox(width: 3),
+                            _buildEqBar(8 + val * 8, Colors.cyanAccent),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
           Positioned(
             top: 10,
@@ -1776,18 +1819,25 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
             icon: Icons.videocam_rounded,
             label: _isVideoLiveMode ? '🎙️ Audio Live' : '📹 Video Live',
             color: const Color(0xFF06B6D4),
-            onTap: () {
-              setState(() => _isVideoLiveMode = !_isVideoLiveMode);
+            onTap: () async {
+              final nextMode = !_isVideoLiveMode;
+              setState(() => _isVideoLiveMode = nextMode);
+              await _audioService.setCameraEnabled(nextMode);
+              _roomChannel?.sendBroadcastMessage(
+                event: 'video_mode',
+                payload: {'enabled': nextMode},
+              );
+              if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text(_isVideoLiveMode
+                  content: Text(nextMode
                       ? '📹 Camera Live Mode Active! Streaming audio + HD video feed.'
                       : '🎙️ Switched to Audio Party Room stage.'),
                   backgroundColor: const Color(0xFF0F382A),
                   duration: const Duration(seconds: 2),
                 ),
               );
-              _sendMessage(_isVideoLiveMode
+              _sendMessage(nextMode
                   ? '📹 Host switched stream to Live HD Video mode!'
                   : '🎙️ Host switched stream to Audio Room mode!');
             },
@@ -1939,7 +1989,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     final seatIdx = (req['seatIndex'] as num?)?.toInt() ?? 1;
     final userName = req['user']?.toString() ?? 'Guest';
     final userId = req['userId']?.toString() ?? 'guest_${DateTime.now().millisecondsSinceEpoch}';
-    final avatar = req['avatar']?.toString() ?? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+    final avatar = req['avatar']?.toString() ?? R2Config.getPublicUrl('avatars/host_tania_royal.jpg');
 
     setState(() {
       _incomingSeatRequest = null;

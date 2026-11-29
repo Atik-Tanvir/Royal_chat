@@ -119,3 +119,20 @@ class UpdateProfileDetailsEvent extends ProfileEvent {
 }
 
 class SignOutEvent extends ProfileEvent {}
+
+class DeductCoinsEvent extends ProfileEvent {
+  final double amount;
+  final String sourceType;
+  final String description;
+  final String referenceId;
+
+  const DeductCoinsEvent({
+    required this.amount,
+    required this.sourceType,
+    required this.description,
+    this.referenceId = '',
+  });
+
+  @override
+  List<Object?> get props => [amount, sourceType, description, referenceId];
+}

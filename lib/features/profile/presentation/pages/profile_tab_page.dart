@@ -155,6 +155,14 @@ class ProfileTabPage extends StatelessWidget {
                     _buildVipBadge(),
                   ],
                 ),
+                if (profile.userId.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'ID: ${profile.userId}',
+                    style: const TextStyle(color: Colors.white54, fontSize: 10, fontFamily: 'monospace'),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ],
             ),
           ),
@@ -586,36 +594,23 @@ class ProfileTabPage extends StatelessWidget {
           ),
           Divider(color: Colors.white.withOpacity(0.06), height: 1),
           _buildMenuItem(
-            icon: Icons.manage_accounts_rounded,
+            icon: Icons.receipt_long_rounded,
             iconColor: AppColors.goldCoin,
-            title: 'Edit Profile & Personal Info',
-            trailingWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.goldCoin.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.goldCoin, width: 0.8),
-                  ),
-                  child: const Text(
-                    'Edit',
-                    style: TextStyle(color: AppColors.goldCoin, fontSize: 10, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: Colors.white54, size: 20),
-              ],
-            ),
+            title: 'Wallet Records & History',
             onTap: () {
-              EditProfileSheet.show(context);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const WalletTransactionsPage(initialTabIndex: 0),
+                ),
+              );
             },
           ),
           Divider(color: Colors.white.withOpacity(0.06), height: 1),
           _buildMenuItem(
             icon: Icons.person_add_rounded,
             iconColor: AppColors.gemEmerald,
-            title: 'Invite',
+            title: 'Invite Friends',
             trailingWidget: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -639,7 +634,7 @@ class ProfileTabPage extends StatelessWidget {
           _buildMenuItem(
             icon: Icons.verified_user_rounded,
             iconColor: AppColors.gemCyan,
-            title: 'Top Offers',
+            title: 'Top Offers & Rankings',
             onTap: () {
               Navigator.push(
                 context,
@@ -653,99 +648,9 @@ class ProfileTabPage extends StatelessWidget {
           _buildMenuItem(
             icon: Icons.event_note_rounded,
             iconColor: AppColors.accentOrange,
-            title: 'Sign-in PK',
+            title: 'Daily Check-in Rewards',
             onTap: () {
               SignInRewardDialog.show(context);
-            },
-          ),
-          Divider(color: Colors.white.withOpacity(0.06), height: 1),
-          _buildMenuItem(
-            icon: Icons.assignment_turned_in_rounded,
-            iconColor: const Color(0xFF00E676),
-            title: 'Task Center (Daily Missions)',
-            trailingWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF00E676).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF00E676), width: 0.8),
-                  ),
-                  child: const Text(
-                    'Chests 🎁',
-                    style: TextStyle(color: Color(0xFF00E676), fontSize: 10, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: Colors.white54, size: 20),
-              ],
-            ),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const TaskCenterPage()),
-              );
-            },
-          ),
-          Divider(color: Colors.white.withOpacity(0.06), height: 1),
-          _buildMenuItem(
-            icon: Icons.gamepad_rounded,
-            iconColor: const Color(0xFFF59E0B),
-            title: 'Bucket Spin (8-Item Prediction)',
-            trailingWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFF59E0B), width: 0.8),
-                  ),
-                  child: const Text(
-                    'Win 2x 🪣',
-                    style: TextStyle(color: Color(0xFFF59E0B), fontSize: 10, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: Colors.white54, size: 20),
-              ],
-            ),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const BucketPredictionGamePage()),
-              );
-            },
-          ),
-          Divider(color: Colors.white.withOpacity(0.06), height: 1),
-          _buildMenuItem(
-            icon: Icons.storefront_rounded,
-            iconColor: const Color(0xFF00E5FF),
-            title: 'Backpack & Mall (Frames & Rides)',
-            trailingWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF00E5FF).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF00E5FF), width: 0.8),
-                  ),
-                  child: const Text(
-                    'VIP 👑',
-                    style: TextStyle(color: Color(0xFF00E5FF), fontSize: 10, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: Colors.white54, size: 20),
-              ],
-            ),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const BackpackStorePage()),
-              );
             },
           ),
           Divider(color: Colors.white.withOpacity(0.06), height: 1),
@@ -812,11 +717,18 @@ class _WithdrawalModalSheet extends StatefulWidget {
 }
 
 class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
-  String _selectedCountry = 'BD'; // 'BD' or 'IN'
   String _selectedGateway = 'bKash';
   final TextEditingController _accountController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _gemsController = TextEditingController(text: '5000');
+
+  static const List<Map<String, String>> _payoutGateways = [
+    {'name': 'bKash', 'icon': '📱', 'type': 'mobile'},
+    {'name': 'Nagad', 'icon': '⚡', 'type': 'mobile'},
+    {'name': 'Google Pay', 'icon': '💳', 'type': 'upi'},
+    {'name': 'Paytm', 'icon': '💰', 'type': 'upi'},
+    {'name': 'PhonePe', 'icon': '🟣', 'type': 'upi'},
+  ];
 
   @override
   void dispose() {
@@ -826,16 +738,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
     super.dispose();
   }
 
-  void _onCountryChanged(String country) {
-    setState(() {
-      _selectedCountry = country;
-      if (country == 'BD') {
-        _selectedGateway = 'bKash';
-      } else {
-        _selectedGateway = 'Google Pay';
-      }
-    });
-  }
+  bool get _isMobileWallet => _selectedGateway == 'bKash' || _selectedGateway == 'Nagad';
 
   @override
   Widget build(BuildContext context) {
@@ -844,16 +747,12 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
         final currentGems = state.profile.gemBalance;
         final double gemsToWithdraw = double.tryParse(_gemsController.text) ?? 5000.0;
         final double usdAmount = gemsToWithdraw / 1000.0;
-        final double localCurrencyAmount = _selectedCountry == 'BD'
-            ? usdAmount * 120.0 // 1 USD = 120 BDT
-            : usdAmount * 86.0; // 1 USD = 86 INR
-        final String localCurrencySymbol = _selectedCountry == 'BD' ? '৳' : '₹';
-        final String localCurrencyCode = _selectedCountry == 'BD' ? 'BDT' : 'INR';
+        final double localCurrencyAmount = _isMobileWallet
+            ? usdAmount * 120.0
+            : usdAmount * 86.0;
+        final String localCurrencySymbol = _isMobileWallet ? '৳' : '₹';
+        final String localCurrencyCode = _isMobileWallet ? 'BDT' : 'INR';
         final bool hasMinBalance = currentGems >= 5000.0;
-
-        final bdGateways = ['bKash', 'Nagad'];
-        final inGateways = ['Google Pay', 'Paytm', 'PhonePe'];
-        final currentGateways = _selectedCountry == 'BD' ? bdGateways : inGateways;
 
         return Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -963,101 +862,47 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                       ),
                     ),
 
-                  // Country Selection
-                  const Text('Select Payout Country', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
+                  // Unified Payment Method Dropdown (No Country Mention)
+                  const Text('Payment Method', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => _onCountryChanged('BD'),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: _selectedCountry == 'BD' ? const Color(0xFF10B981).withValues(alpha: 0.2) : Colors.black26,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _selectedCountry == 'BD' ? AppColors.gemEmerald : Colors.white12,
-                                width: _selectedCountry == 'BD' ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Text('🇧🇩', style: TextStyle(fontSize: 18)),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Bangladesh',
-                                  style: TextStyle(
-                                    color: _selectedCountry == 'BD' ? Colors.white : Colors.white60,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                  DropdownButtonFormField<String>(
+                    value: _selectedGateway,
+                    dropdownColor: const Color(0xFF0A241D),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.black26,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Colors.white24),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => _onCountryChanged('IN'),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: _selectedCountry == 'IN' ? const Color(0xFF10B981).withValues(alpha: 0.2) : Colors.black26,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _selectedCountry == 'IN' ? AppColors.gemEmerald : Colors.white12,
-                                width: _selectedCountry == 'IN' ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Text('🇮🇳', style: TextStyle(fontSize: 18)),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'India',
-                                  style: TextStyle(
-                                    color: _selectedCountry == 'IN' ? Colors.white : Colors.white60,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Colors.white24),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Gateway Selector
-                  Text(
-                    _selectedCountry == 'BD' ? 'Bangladesh Payment Method' : 'India Payment Method',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: currentGateways.map((gateway) {
-                      final isSel = _selectedGateway == gateway;
-                      return ChoiceChip(
-                        label: Text(gateway),
-                        selected: isSel,
-                        selectedColor: AppColors.gemEmerald,
-                        backgroundColor: Colors.white10,
-                        labelStyle: TextStyle(
-                          color: isSel ? Colors.black : Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.gemEmerald, width: 1.5),
+                      ),
+                    ),
+                    items: _payoutGateways.map((g) {
+                      return DropdownMenuItem<String>(
+                        value: g['name'],
+                        child: Row(
+                          children: [
+                            Text(g['icon']!, style: const TextStyle(fontSize: 18)),
+                            const SizedBox(width: 10),
+                            Text(g['name']!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                          ],
                         ),
-                        onSelected: (val) => setState(() => _selectedGateway = gateway),
                       );
                     }).toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() => _selectedGateway = val);
+                      }
+                    },
                   ),
                   const SizedBox(height: 14),
 
@@ -1066,11 +911,11 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                     controller: _accountController,
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
-                      labelText: _selectedCountry == 'BD'
+                      labelText: _isMobileWallet
                           ? '$_selectedGateway Mobile Number (11 Digits)'
                           : '$_selectedGateway Phone Number / UPI ID',
                       labelStyle: const TextStyle(color: Colors.white60, fontSize: 13),
-                      hintText: _selectedCountry == 'BD'
+                      hintText: _isMobileWallet
                           ? 'e.g. 01712345678'
                           : 'e.g. 9876543210 or yourname@oksbi',
                       hintStyle: const TextStyle(color: Colors.white24, fontSize: 12),
@@ -1154,7 +999,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             if (accountNum.isEmpty) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text(_selectedCountry == 'BD'
+                                  content: Text(_isMobileWallet
                                       ? 'Please enter your 11-digit $_selectedGateway number'
                                       : 'Please enter your $_selectedGateway UPI ID or Phone'),
                                   backgroundColor: Colors.redAccent,
@@ -1173,13 +1018,12 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                               return;
                             }
 
-                            // Strict format validation
-                            if (_selectedCountry == 'BD') {
-                              final bdRegex = RegExp(r'^01[3-9]\d{8}$');
-                              if (!bdRegex.hasMatch(accountNum)) {
+                            if (_isMobileWallet) {
+                              final mobileRegex = RegExp(r'^01[3-9]\d{8}$');
+                              if (!mobileRegex.hasMatch(accountNum)) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Invalid Bangladesh number! Must be 11 digits starting with 01 (e.g. 017XXXXXXXX)'),
+                                  SnackBar(
+                                    content: Text('Invalid $_selectedGateway number! Must be 11 digits starting with 01 (e.g. 017XXXXXXXX)'),
                                     backgroundColor: Colors.redAccent,
                                   ),
                                 );
@@ -1190,8 +1034,8 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                               final is10DigitPhone = RegExp(r'^\d{10}$').hasMatch(accountNum);
                               if (!isUpi && !is10DigitPhone) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Invalid Indian payment details! Enter a 10-digit phone number or UPI ID (e.g. user@bank)'),
+                                  SnackBar(
+                                    content: Text('Invalid $_selectedGateway details! Enter a 10-digit phone number or UPI ID (e.g. user@bank)'),
                                     backgroundColor: Colors.redAccent,
                                   ),
                                 );
@@ -1215,14 +1059,13 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                                     gateway: _selectedGateway,
                                     accountNumber: accountNum,
                                     accountName: _nameController.text.trim(),
-                                    country: _selectedCountry,
                                   ),
                                 );
 
                             Navigator.pop(context);
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Withdrawal request for \$${usdAmount.toStringAsFixed(2)} USD ($localCurrencySymbol${localCurrencyAmount.toStringAsFixed(0)} $localCurrencyCode) submitted!'),
+                                content: Text('Withdrawal request for \$${usdAmount.toStringAsFixed(2)} USD via $_selectedGateway submitted!'),
                                 backgroundColor: AppColors.gemEmerald,
                                 action: SnackBarAction(
                                   label: 'Track Status',

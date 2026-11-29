@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/config/r2_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
@@ -71,11 +72,11 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
           id: 'reel_demo_1',
           authorId: 'user_tania',
           authorName: 'Tania Ahmed 🇧🇩',
-          authorAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=300',
+          authorAvatar: '${R2Config.publicDevUrl}/avatars/host_tania_royal.jpg',
           countryFlag: '🇧🇩',
           authorLevel: 12,
           content: 'Live party vibe tonight! Who is ready for the PK Battle? 🔥👑 #gamegala #party #reels #dhaka',
-          imageUrls: ['https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=1080'],
+          imageUrls: ['${R2Config.publicDevUrl}/banners/live_party_music_night.jpg'],
           createdAt: DateTime.now().subtract(const Duration(minutes: 25)),
           likesCount: 1420,
           commentsCount: 88,
@@ -85,11 +86,11 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
           id: 'reel_demo_2',
           authorId: 'user_prince',
           authorName: 'Killer Prince ⚔️',
-          authorAvatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=300',
+          authorAvatar: '${R2Config.publicDevUrl}/avatars/host_mehedi_boss.jpg',
           countryFlag: '🇧🇩',
           authorLevel: 18,
           content: 'Just won 50,000 Gems in Lucky Wheel! 🏎️💎 Celebrating with my room squad! #gemgala #winner #jackpot',
-          imageUrls: ['https://images.unsplash.com/photo-1511512578047-dfb367046420?w=1080'],
+          imageUrls: ['${R2Config.publicDevUrl}/banners/lucky_wheel_carnival.jpg'],
           createdAt: DateTime.now().subtract(const Duration(hours: 2)),
           likesCount: 3890,
           commentsCount: 164,
@@ -99,11 +100,11 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
           id: 'reel_demo_3',
           authorId: 'user_zoya',
           authorName: 'Zoya Khan ✨',
-          authorAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300',
+          authorAvatar: '${R2Config.publicDevUrl}/avatars/host_zarina_vip.jpg',
           countryFlag: '🇦🇪',
           authorLevel: 25,
           content: '1v1 Video Call with my top gifter today! Thanks for the Supercar gift 💖🥰 #vip #dubai #royal',
-          imageUrls: ['https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=1080'],
+          imageUrls: ['${R2Config.publicDevUrl}/banners/pk_battle_arena_stage.jpg'],
           createdAt: DateTime.now().subtract(const Duration(hours: 5)),
           likesCount: 6720,
           commentsCount: 310,
@@ -367,7 +368,7 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
           // Background Video Canvas / Image with Atmospheric Ambient Glow
           if (mediaUrl.isNotEmpty)
             CachedNetworkImage(
-              imageUrl: mediaUrl,
+              imageUrl: R2Config.getWebSafeUrl(mediaUrl),
               fit: BoxFit.cover,
               placeholder: (_, __) => Container(color: Colors.black),
               errorWidget: (_, __, ___) => _buildFallbackReelBackground(reel),
@@ -587,7 +588,7 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
           child: ClipOval(
             child: reel.authorAvatar.isNotEmpty
                 ? CachedNetworkImage(
-                    imageUrl: reel.authorAvatar,
+                    imageUrl: R2Config.getWebSafeUrl(reel.authorAvatar),
                     fit: BoxFit.cover,
                   )
                 : const Icon(Icons.person, color: Colors.white),
@@ -694,7 +695,7 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
             child: ClipOval(
               child: reel.authorAvatar.isNotEmpty
                   ? CachedNetworkImage(
-                      imageUrl: reel.authorAvatar,
+                      imageUrl: R2Config.getWebSafeUrl(reel.authorAvatar),
                       fit: BoxFit.cover,
                     )
                   : const Icon(Icons.music_note, color: Colors.white, size: 12),

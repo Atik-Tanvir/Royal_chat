@@ -6,6 +6,8 @@ import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/r2_storage_service.dart';
 import '../../../../core/widgets/custom_avatar.dart';
+import '../../../profile/presentation/bloc/profile_bloc.dart';
+import '../../../profile/presentation/bloc/profile_event.dart';
 import '../../domain/entities/moment_post.dart';
 import '../../domain/entities/social_profile.dart';
 import '../bloc/moments_bloc.dart';
@@ -869,6 +871,15 @@ class _ManageSocialProfileSheetState extends State<_ManageSocialProfileSheet> {
             coverImageUrl: _coverImageUrl,
           ),
         );
+    try {
+      context.read<ProfileBloc>().add(
+            UpdateProfileDetailsEvent(
+              nickname: _nameController.text.trim(),
+              bio: _bioController.text.trim(),
+              avatarUrl: _avatarUrl.isNotEmpty ? _avatarUrl : null,
+            ),
+          );
+    } catch (_) {}
     Navigator.pop(context);
   }
 

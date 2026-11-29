@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:minio/minio.dart';
 import '../config/r2_config.dart';
 
@@ -29,6 +30,43 @@ class R2StorageService {
     String contentType = 'image/jpeg',
   }) async {
     final cleanPath = path.startsWith('/') ? path.substring(1) : path;
+
+    // On Flutter Web, upload through the CORS-safe Next.js / server R2 proxy API
+    // to bypass Cloudflare R2 bucket direct-browser CORS restrictions.
+    if (kIsWeb) {
+      final candidates = <String>[
+        '${Uri.base.origin}/api/storage/upload',
+        if (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1')
+          'http://localhost:4000/api/storage/upload',
+      ];
+      for (final endpoint in candidates) {
+        try {
+          final request = http.MultipartRequest('POST', Uri.parse(endpoint));
+          final filename = cleanPath.split('/').last;
+          request.fields['path'] = cleanPath;
+          request.fields['contentType'] = contentType;
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'file',
+              bytes,
+              filename: filename,
+            ),
+          );
+          final streamed = await request.send().timeout(const Duration(seconds: 20));
+          final body = await streamed.stream.bytesToString();
+          if (streamed.statusCode >= 200 && streamed.statusCode < 300) {
+            final decoded = jsonDecode(body) as Map<String, dynamic>;
+            final url = decoded['url']?.toString();
+            if (url != null && url.isNotEmpty) {
+              debugPrint('[R2StorageService] Web proxy upload succeeded: $url');
+              return url;
+            }
+          }
+        } catch (e) {
+          debugPrint('[R2StorageService] Web proxy upload failed ($endpoint): $e');
+        }
+      }
+    }
 
     if (!R2Config.isConfigured || _client == null) {
       debugPrint('[R2StorageService] R2 credentials not configured. Returning data URI for local/remote rendering.');

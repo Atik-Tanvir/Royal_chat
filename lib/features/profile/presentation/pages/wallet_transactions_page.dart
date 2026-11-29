@@ -140,6 +140,14 @@ class _WalletTransactionsPageState extends State<WalletTransactionsPage>
       iconColor = const Color(0xFFEF4444);
       sign = '-';
       amountColor = const Color(0xFFEF4444);
+    } else if (tx.type == 'call_charge' || tx.type == 'chat_charge' || tx.type == 'gift_sent' || tx.type == 'gift_fee') {
+      icon = tx.type == 'call_charge'
+          ? Icons.call_rounded
+          : (tx.type == 'chat_charge' ? Icons.chat_rounded : Icons.card_giftcard_rounded);
+      iconBg = const Color(0xFFFEF2F2);
+      iconColor = const Color(0xFFEF4444);
+      sign = '-';
+      amountColor = const Color(0xFFEF4444);
     } else if (tx.type == 'conversion') {
       icon = Icons.swap_horiz_rounded;
       iconBg = const Color(0xFFECFDF5);

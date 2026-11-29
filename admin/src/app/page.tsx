@@ -18,6 +18,7 @@ export default function DashboardPage() {
     activeRooms: 12,
     totalUsers: 14850,
     dailyCoinVolume: 42800000,
+    adminCoinRevenue: 0,
     gemReserves: 8420000,
     adRevenueToday: 342.8,
     pendingWithdrawals: 5,
@@ -40,11 +41,41 @@ export default function DashboardPage() {
           .select('*', { count: 'exact', head: true })
           .eq('status', 'Pending');
 
+        let collectedCoins = 0;
+        const { data: coinTx } = await supabase
+          .from('coin_transactions')
+          .select('type, amount')
+          .in('type', ['call_charge', 'chat_charge', 'gift_fee']);
+
+        if (coinTx && coinTx.length > 0) {
+          collectedCoins = coinTx.reduce(
+            (sum: number, r: any) => sum + (Number(r.amount) || 0),
+            0
+          );
+        }
+
+        const { data: revLogs } = await supabase
+          .from('system_messages')
+          .select('content')
+          .eq('type', 'admin_revenue');
+
+        if (collectedCoins === 0 && revLogs && revLogs.length > 0) {
+          collectedCoins = revLogs.reduce((sum: number, row: any) => {
+            try {
+              const parsed = JSON.parse(row.content || '{}');
+              return sum + (Number(parsed.coins_earned) || 0);
+            } catch {
+              return sum;
+            }
+          }, 0);
+        }
+
         setStats((prev) => ({
           ...prev,
-          totalUsers: usersCount || prev.totalUsers,
-          activeRooms: roomsCount || prev.activeRooms,
-          pendingWithdrawals: withdrawalsCount || prev.pendingWithdrawals,
+          totalUsers: usersCount ?? prev.totalUsers,
+          activeRooms: roomsCount ?? prev.activeRooms,
+          pendingWithdrawals: withdrawalsCount ?? prev.pendingWithdrawals,
+          adminCoinRevenue: collectedCoins,
         }));
       } catch {
         // demo fallback
@@ -112,9 +143,9 @@ export default function DashboardPage() {
           color="cyan"
         />
         <StatCard
-          title="24h Coins"
-          value={formatCoins(stats.dailyCoinVolume)}
-          change="+8%"
+          title="Admin Revenue"
+          value={formatCoins(stats.adminCoinRevenue)}
+          change="Calls/Chat/Gifts"
           iconName="Coins"
           color="gold"
         />

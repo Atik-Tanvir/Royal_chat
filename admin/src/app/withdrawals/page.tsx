@@ -23,14 +23,14 @@ import {
   UserCheck,
 } from 'lucide-react';
 
-// Realistic mock data strictly featuring Bangladesh (bKash, Nagad) & India (Google Pay, Paytm, PhonePe)
+// Mock fallback data strictly featuring supported gateways without country mentions
 const mockWithdrawals: WithdrawalRecord[] = [
   {
     id: 'WD-89104',
-    user_id: 'usr_bd_201',
+    user_id: 'usr_201',
     user_name: 'Nusrat Jahan',
-    user_avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-    gateway: 'bKash (🇧🇩 Bangladesh)',
+    user_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
+    gateway: 'bKash',
     account_number: '01712345678 [Name: Nusrat Jahan]',
     amount: 15.0,
     gems: 15000,
@@ -39,10 +39,10 @@ const mockWithdrawals: WithdrawalRecord[] = [
   },
   {
     id: 'WD-89105',
-    user_id: 'usr_in_304',
+    user_id: 'usr_304',
     user_name: 'Arjun Verma',
-    user_avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
-    gateway: 'Google Pay (🇮🇳 India)',
+    user_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg',
+    gateway: 'Google Pay',
     account_number: 'arjun.verma@okhdfcbank [Name: Arjun Verma]',
     amount: 25.0,
     gems: 25000,
@@ -51,10 +51,10 @@ const mockWithdrawals: WithdrawalRecord[] = [
   },
   {
     id: 'WD-89106',
-    user_id: 'usr_bd_202',
+    user_id: 'usr_202',
     user_name: 'Mehedi Hasan',
-    user_avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
-    gateway: 'Nagad (🇧🇩 Bangladesh)',
+    user_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg',
+    gateway: 'Nagad',
     account_number: '01987654321 [Name: Mehedi Hasan]',
     amount: 10.0,
     gems: 10000,
@@ -63,10 +63,10 @@ const mockWithdrawals: WithdrawalRecord[] = [
   },
   {
     id: 'WD-89107',
-    user_id: 'usr_in_305',
+    user_id: 'usr_305',
     user_name: 'Pooja Sharma',
-    user_avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
-    gateway: 'PhonePe (🇮🇳 India)',
+    user_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_priya_live.jpg',
+    gateway: 'PhonePe',
     account_number: '9876543210@ybl [Name: Pooja Sharma]',
     amount: 50.0,
     gems: 50000,
@@ -77,10 +77,10 @@ const mockWithdrawals: WithdrawalRecord[] = [
   },
   {
     id: 'WD-89108',
-    user_id: 'usr_bd_999_fake',
+    user_id: 'usr_999_fake',
     user_name: 'Clone Account #2',
-    user_avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150',
-    gateway: 'bKash (🇧🇩 Bangladesh)',
+    user_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_zarina_vip.jpg',
+    gateway: 'bKash',
     account_number: '01712345678 [Name: Same Number Fraud]',
     amount: 8.0,
     gems: 8000,
@@ -89,10 +89,10 @@ const mockWithdrawals: WithdrawalRecord[] = [
   },
   {
     id: 'WD-89109',
-    user_id: 'usr_bd_105',
+    user_id: 'usr_105',
     user_name: 'Spam User',
-    user_avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150',
-    gateway: 'Nagad (🇧🇩 Bangladesh)',
+    user_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg',
+    gateway: 'Nagad',
     account_number: '012345 [Name: Short Number]',
     amount: 2.0,
     gems: 2000,
@@ -232,16 +232,16 @@ export default function WithdrawalsPage() {
         flags.push(`⚠️ Under-Threshold: Requested $${w.amount} (Minimum is $5.00 USD / 5,000 gems)`);
       }
 
-      // Format check (BD vs India)
+      // Format check by payment gateway
       let isInvalidFormat = false;
-      const isBD = w.gateway.includes('bKash') || w.gateway.includes('Nagad') || w.gateway.includes('Bangladesh');
-      if (isBD) {
-        const bdRegex = /^01[3-9]\d{8}$/;
+      const isMobileWallet = w.gateway.includes('bKash') || w.gateway.includes('Nagad');
+      if (isMobileWallet) {
+        const mobileRegex = /^01[3-9]\d{8}$/;
         const pureDigits = cleanDest.replace(/\D/g, '');
-        if (!bdRegex.test(pureDigits)) {
+        if (!mobileRegex.test(pureDigits)) {
           isInvalidFormat = true;
           score += 35;
-          flags.push('❌ Invalid BD Phone: Must be 11 digits starting with 01 (e.g. 017XXXXXXXX)');
+          flags.push('❌ Invalid Mobile Number: Must be 11 digits starting with 01 (e.g. 017XXXXXXXX)');
         }
       } else {
         const hasAt = cleanDest.includes('@') && cleanDest.length >= 5;
@@ -250,7 +250,7 @@ export default function WithdrawalsPage() {
         if (!hasAt && !is10Digit) {
           isInvalidFormat = true;
           score += 35;
-          flags.push('❌ Invalid India Payment: Expected 10-digit phone or valid UPI ID (e.g. user@bank)');
+          flags.push('❌ Invalid UPI / Phone: Expected 10-digit phone or valid UPI ID (e.g. user@bank)');
         }
       }
 
@@ -443,7 +443,7 @@ export default function WithdrawalsPage() {
             <span>Payout Requests & Fraud Protection</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Strictly configured for 🇧🇩 Bangladesh (bKash, Nagad) & 🇮🇳 India (Google Pay, Paytm, PhonePe) • Minimum $5.00 USD
+            Unified payout methods: bKash, Nagad, Google Pay, Paytm & PhonePe • Minimum $5.00 USD
           </p>
         </div>
 
@@ -500,12 +500,12 @@ export default function WithdrawalsPage() {
         </div>
       </div>
 
-      {/* Gateways & Threshold Control (Deleted all unused payment methods) */}
+      {/* Gateways & Threshold Control */}
       <div className="p-4 rounded-2xl glass-panel border border-[#1C3830] space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-[#1C3830]">
           <h3 className="text-xs font-bold text-white flex items-center gap-2">
             <Sliders className="w-4 h-4 text-emerald-400" />
-            <span>Active Payout Gateways (Bangladesh & India Only)</span>
+            <span>Active Payout Gateways (Unified Dropdown Methods)</span>
           </h3>
           <button
             onClick={handleSaveGateways}
@@ -519,7 +519,7 @@ export default function WithdrawalsPage() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <span>🇧🇩</span>
+              <span>📱</span>
               <span className="text-xs font-bold text-slate-300">bKash</span>
             </div>
             <Switch
@@ -530,7 +530,7 @@ export default function WithdrawalsPage() {
 
           <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <span>🇧🇩</span>
+              <span>⚡</span>
               <span className="text-xs font-bold text-slate-300">Nagad</span>
             </div>
             <Switch
@@ -541,7 +541,7 @@ export default function WithdrawalsPage() {
 
           <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <span>🇮🇳</span>
+              <span>💳</span>
               <span className="text-xs font-bold text-slate-300">Google Pay</span>
             </div>
             <Switch
@@ -552,7 +552,7 @@ export default function WithdrawalsPage() {
 
           <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <span>🇮🇳</span>
+              <span>💰</span>
               <span className="text-xs font-bold text-slate-300">Paytm</span>
             </div>
             <Switch
@@ -563,7 +563,7 @@ export default function WithdrawalsPage() {
 
           <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <span>🇮🇳</span>
+              <span>🟣</span>
               <span className="text-xs font-bold text-slate-300">PhonePe</span>
             </div>
             <Switch
@@ -597,12 +597,12 @@ export default function WithdrawalsPage() {
             onChange={(e) => setGatewayFilter(e.target.value)}
             className="px-3 py-1.5 rounded-xl bg-[#11221D] border border-[#1C3830] text-xs font-bold text-slate-300 focus:outline-none"
           >
-            <option value="All">All Gateways (BD & IN)</option>
-            <option value="bKash">🇧🇩 bKash</option>
-            <option value="Nagad">🇧🇩 Nagad</option>
-            <option value="Google Pay">🇮🇳 Google Pay</option>
-            <option value="Paytm">🇮🇳 Paytm</option>
-            <option value="PhonePe">🇮🇳 PhonePe</option>
+            <option value="All">All Payment Methods</option>
+            <option value="bKash">📱 bKash</option>
+            <option value="Nagad">⚡ Nagad</option>
+            <option value="Google Pay">💳 Google Pay</option>
+            <option value="Paytm">💰 Paytm</option>
+            <option value="PhonePe">🟣 PhonePe</option>
           </select>
 
           {/* Risk Filter */}
@@ -636,7 +636,7 @@ export default function WithdrawalsPage() {
           <thead className="bg-[#0A1814] text-slate-400 uppercase font-bold text-[10px] tracking-wider border-b border-[#1C3830]">
             <tr>
               <th className="py-3 px-4">Request & User</th>
-              <th className="py-3 px-4">Gateway & Country</th>
+              <th className="py-3 px-4">Payment Method</th>
               <th className="py-3 px-4">Recipient Phone / UPI (1-Click Copy)</th>
               <th className="py-3 px-4">Payout Amount</th>
               <th className="py-3 px-4">Fraud Engine</th>

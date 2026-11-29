@@ -20,8 +20,10 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     level INT DEFAULT 1,
     is_vip BOOLEAN DEFAULT false,
     is_banned BOOLEAN DEFAULT false,
-    coin_balance NUMERIC(14, 2) DEFAULT 16800.00,
+    coin_balance NUMERIC(14, 2) DEFAULT 2000.00,
     gem_balance NUMERIC(14, 2) DEFAULT 0.00,
+    device_id TEXT DEFAULT '',
+    signup_bonus_claimed BOOLEAN DEFAULT false,
     friends_count INT DEFAULT 0,
     following_count INT DEFAULT 0,
     fans_count INT DEFAULT 0,
@@ -71,7 +73,7 @@ BEGIN
         COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', ''),
         'Bangladesh',
         '🇧🇩',
-        16800.00
+        2000.00
     )
     ON CONFLICT (id) DO UPDATE SET
         email = EXCLUDED.email,

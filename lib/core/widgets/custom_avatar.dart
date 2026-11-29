@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../config/r2_config.dart';
 import '../constants/app_colors.dart';
 
 /// Reusable circular avatar supporting network URLs, `data:image` base64 URIs,
@@ -138,7 +139,7 @@ class CustomAvatar extends StatelessWidget {
     }
 
     return Image.network(
-      src,
+      R2Config.getWebSafeUrl(src),
       width: diameter,
       height: diameter,
       fit: BoxFit.cover,

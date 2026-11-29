@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/config/r2_config.dart';
+import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 import '../../../../core/widgets/currency_badge.dart';
@@ -13,7 +15,6 @@ import '../widgets/party_room_card.dart';
 import '../widgets/single_chat_card.dart';
 import '../../domain/entities/party_room.dart';
 import '../widgets/create_room_dialog.dart';
-import '../widgets/room_restriction_dialog.dart';
 import 'live_audio_room_page.dart';
 import 'party_category_rooms_page.dart';
 import 'region_selector_page.dart';
@@ -36,6 +37,32 @@ class PartyTabPage extends StatefulWidget {
 class _PartyTabPageState extends State<PartyTabPage> {
   String _selectedLanguage = 'All';
   String _selectedRegion = 'All';
+  Map<String, dynamic>? _activeBanner;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLiveBanner();
+  }
+
+  Future<void> _loadLiveBanner() async {
+    try {
+      final rows = await SupabaseConfig.client
+          .from('banners')
+          .select()
+          .eq('is_active', true)
+          .order('sort_order', ascending: true)
+          .limit(3)
+          .timeout(const Duration(seconds: 3));
+      if (!mounted || (rows as List).isEmpty) return;
+      final preferred = rows.cast<Map<String, dynamic>>().firstWhere(
+            (b) => (b['target_tab']?.toString() ?? 'All') == 'Party' ||
+                (b['target_tab']?.toString() ?? 'All') == 'All',
+            orElse: () => Map<String, dynamic>.from(rows.first as Map),
+          );
+      setState(() => _activeBanner = preferred);
+    } catch (_) {}
+  }
 
   void _openLanguagePickerSheet(BuildContext context) {
     final languages = [
@@ -354,7 +381,7 @@ class _PartyTabPageState extends State<PartyTabPage> {
                       );
                     },
                     child: Container(
-                      padding: const EdgeInsets.all(14),
+                      clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
                           colors: [
@@ -383,77 +410,110 @@ class _PartyTabPageState extends State<PartyTabPage> {
                           ),
                         ],
                       ),
-                      child: Row(
+                      child: Stack(
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.goldCoin,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Text(
-                                        'SEASON 1',
-                                        style: TextStyle(
-                                          color: Colors.black,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      'Royal Voice Arena',
-                                      style: AppTextStyles.headerMedium.copyWith(
-                                        color: const Color(0xFFFFF8DC),
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
+                          if (_activeBanner?['image_url'] != null &&
+                              _activeBanner!['image_url'].toString().isNotEmpty)
+                            Positioned.fill(
+                              child: Opacity(
+                                opacity: 0.28,
+                                child: Image.network(
+                                  R2Config.getWebSafeUrl(
+                                    _activeBanner!['image_url'].toString(),
+                                  ),
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                                 ),
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.emoji_events, color: AppColors.goldCoin, size: 18),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Grand Pool \$10,000',
-                                      style: AppTextStyles.titleBold.copyWith(
-                                        color: AppColors.goldCoin,
-                                        fontSize: 15,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    const Icon(Icons.diamond, color: AppColors.gemCyan, size: 14),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            width: 50,
-                            height: 50,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: const RadialGradient(
-                                colors: [Color(0xFF1E3A2F), Color(0xFF0B2920)],
                               ),
-                              border: Border.all(color: AppColors.borderGold, width: 1.5),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.goldCoin.withValues(alpha: 0.3),
-                                  blurRadius: 8,
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.goldCoin,
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: const Text(
+                                              'SEASON 1',
+                                              style: TextStyle(
+                                                color: Colors.black,
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              _activeBanner?['title']?.toString().isNotEmpty == true
+                                                  ? _activeBanner!['title'].toString()
+                                                  : 'Royal Voice Arena',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTextStyles.headerMedium.copyWith(
+                                                color: const Color(0xFFFFF8DC),
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.emoji_events, color: AppColors.goldCoin, size: 18),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              _activeBanner?['subtitle']?.toString().isNotEmpty == true
+                                                  ? _activeBanner!['subtitle'].toString()
+                                                  : 'Grand Pool \$10,000',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTextStyles.titleBold.copyWith(
+                                                color: AppColors.goldCoin,
+                                                fontSize: 15,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          const Icon(Icons.diamond, color: AppColors.gemCyan, size: 14),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  width: 50,
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: const RadialGradient(
+                                      colors: [Color(0xFF1E3A2F), Color(0xFF0B2920)],
+                                    ),
+                                    border: Border.all(color: AppColors.borderGold, width: 1.5),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: AppColors.goldCoin.withValues(alpha: 0.3),
+                                        blurRadius: 8,
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Center(
+                                    child: RoyalBrandLogo(size: 34),
+                                  ),
                                 ),
                               ],
-                            ),
-                            child: const Center(
-                              child: RoyalBrandLogo(size: 34),
                             ),
                           ),
                         ],

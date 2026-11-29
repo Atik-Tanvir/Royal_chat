@@ -25,6 +25,65 @@ class WalletTransactionService {
     }
   }
 
+  /// Records a coin charge (e.g., 1v1 Call, Paid Text Message, Gift Platform Fee)
+  /// directly into Supabase `coin_transactions` and `system_messages` (`admin_revenue`)
+  /// so the Admin Dashboard reflects real-time revenue collected from users.
+  static Future<void> recordAdminCoinCharge({
+    required String payerUserId,
+    required String sourceType, // 'call_charge' | 'chat_charge' | 'gift_fee'
+    required double coinsCharged,
+    required double callerBalanceAfter,
+    required String description,
+    String referenceId = '',
+  }) async {
+    if (coinsCharged <= 0) return;
+
+    await recordTransaction(
+      WalletTransaction(
+        id: 'ADM-${DateTime.now().millisecondsSinceEpoch}',
+        userId: payerUserId,
+        type: sourceType,
+        title: description,
+        amount: coinsCharged,
+        currency: 'coin',
+        status: 'Completed',
+        gateway: 'Platform Fee -> Admin',
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    try {
+      await SupabaseConfig.client.from('coin_transactions').insert({
+        'user_id': payerUserId,
+        'type': sourceType,
+        'amount': coinsCharged,
+        'balance_after': callerBalanceAfter,
+        'reference_id': referenceId,
+        'note': 'Admin Revenue: $description',
+      });
+    } catch (e) {
+      debugPrint('[AdminRevenue] coin_transactions insert note: $e');
+    }
+
+    try {
+      await SupabaseConfig.client.from('system_messages').insert({
+        'title': sourceType,
+        'type': 'admin_revenue',
+        'content': jsonEncode({
+          'payer_user_id': payerUserId,
+          'coins_earned': coinsCharged,
+          'source': sourceType,
+          'reference_id': referenceId,
+          'description': description,
+          'recorded_at': DateTime.now().toIso8601String(),
+        }),
+        'is_read': true,
+      });
+    } catch (e) {
+      debugPrint('[AdminRevenue] system_messages insert note: $e');
+    }
+  }
+
   /// Retrieve all transactions, combining local records with live Supabase withdrawals
   static Future<List<WalletTransaction>> getTransactions(String userId) async {
     final List<WalletTransaction> allTx = [];

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
-import '../../../../core/widgets/royal_brand_logo.dart';
 import '../../../calls/presentation/pages/one_on_one_call_page.dart';
+import '../../../moments/presentation/bloc/moments_bloc.dart';
+import '../../../moments/presentation/bloc/moments_state.dart';
+import '../../../moments/presentation/widgets/moment_post_card.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_state.dart';
 import '../../domain/entities/user_profile.dart';
@@ -51,8 +54,12 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
     return BlocBuilder<ProfileBloc, ProfileState>(
       builder: (context, state) {
         final profile = state.profile;
-        final currentUsername = profile.nickname.isNotEmpty ? profile.nickname : widget.username;
-        final currentAvatar = profile.avatarUrl;
+        final isOwnProfile = widget.userId.isEmpty || widget.userId == profile.userId;
+        final currentUsername = isOwnProfile
+            ? (profile.nickname.isNotEmpty ? profile.nickname : widget.username)
+            : (widget.username.isNotEmpty ? widget.username : 'Player');
+        final currentAvatar = isOwnProfile ? profile.avatarUrl : '';
+        final targetId = isOwnProfile ? profile.userId : widget.userId;
 
         return Scaffold(
           backgroundColor: const Color(0xFF031A14),
@@ -75,32 +82,14 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
-                      // Royal Emblem or Real Avatar
+                      // Royal Emblem or Safe Custom Avatar
                       Positioned(
                         bottom: 30,
-                        child: Container(
-                          width: 140,
-                          height: 140,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: const RadialGradient(
-                              colors: [Color(0xFF0F7658), Color(0xFF04221B)],
-                            ),
-                            border: Border.all(color: AppColors.borderGold, width: 2.5),
-                            image: currentAvatar.isNotEmpty
-                                ? DecorationImage(image: NetworkImage(currentAvatar), fit: BoxFit.cover)
-                                : null,
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.goldCoin.withValues(alpha: 0.35),
-                                blurRadius: 20,
-                                spreadRadius: 2,
-                              ),
-                            ],
-                          ),
-                          child: currentAvatar.isEmpty
-                              ? const Center(child: RoyalBrandLogo(size: 96))
-                              : null,
+                        child: CustomAvatar(
+                          imageUrl: currentAvatar,
+                          fallbackName: currentUsername,
+                          radius: 68,
+                          hasVipFrame: true,
                         ),
                       ),
 
@@ -113,7 +102,7 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'ID:${profile.userId}',
+                              'ID:$targetId',
                               style: TextStyle(
                                 color: Colors.white.withOpacity(0.6),
                                 fontSize: 13,
@@ -146,7 +135,7 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                 ),
               ),
 
-              // Top Nav Buttons (Back & Edit)
+              // Top Nav Buttons (Back & Single Edit for own profile)
               Positioned(
                 top: MediaQuery.of(context).padding.top + 6,
                 left: 12,
@@ -170,13 +159,17 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                         shadows: [Shadow(color: Colors.black45, blurRadius: 4)],
                       ),
                     ),
-                    CircleAvatar(
-                      backgroundColor: Colors.black26,
-                      child: IconButton(
-                        icon: const Icon(Icons.edit_rounded, color: Colors.white, size: 18),
-                        onPressed: () => _showEditProfileSheet(context),
-                      ),
-                    ),
+                    if (isOwnProfile)
+                      CircleAvatar(
+                        backgroundColor: Colors.black26,
+                        child: IconButton(
+                          icon: const Icon(Icons.edit_rounded, color: Colors.white, size: 18),
+                          tooltip: 'Edit Profile',
+                          onPressed: () => _showEditProfileSheet(context),
+                        ),
+                      )
+                    else
+                      const SizedBox(width: 40),
                   ],
                 ),
               ),
@@ -222,8 +215,8 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                         child: TabBarView(
                           controller: _tabController,
                           children: [
-                            _buildInfoTab(profile, currentUsername, currentAvatar),
-                            _buildMomentsTab(),
+                            _buildInfoTab(profile, currentUsername, currentAvatar, isOwnProfile),
+                            _buildMomentsTab(targetId),
                           ],
                         ),
                       ),
@@ -232,13 +225,14 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                 ),
               ),
 
-              // Bottom Action Bar for 1v1 Calls
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: _buildBottomCallBar(context, currentUsername, currentAvatar),
-              ),
+              // Bottom Action Bar for 1v1 Calls (only when viewing another user)
+              if (!isOwnProfile)
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: _buildBottomCallBar(context, currentUsername, currentAvatar),
+                ),
             ],
           ),
         );
@@ -246,16 +240,19 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
     );
   }
 
-  Widget _buildInfoTab(UserProfile profile, String name, String avatar) {
+  Widget _buildInfoTab(UserProfile profile, String name, String avatar, bool isOwnProfile) {
+    final charmLevel = 1 + (profile.gemBalance ~/ 5000);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+      padding: EdgeInsets.fromLTRB(20, 16, 20, isOwnProfile ? 32 : 96),
       children: [
         // Avatar + Name + Gender/Age Row
         Row(
           children: [
-            avatar.isNotEmpty
-                ? CircleAvatar(radius: 28, backgroundImage: NetworkImage(avatar))
-                : const CustomAvatar(radius: 28),
+            CustomAvatar(
+              imageUrl: avatar,
+              fallbackName: name,
+              radius: 28,
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -291,7 +288,9 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
-                          '${profile.countryFlag} ${profile.country}',
+                          isOwnProfile
+                              ? '${profile.countryFlag} ${profile.country}'
+                              : '${widget.countryFlag} ${widget.countryName}',
                           style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                       ),
@@ -299,11 +298,6 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                   ),
                 ],
               ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.edit_note_rounded, color: AppColors.goldCoin, size: 26),
-              tooltip: 'Edit Profile',
-              onPressed: () => _showEditProfileSheet(context),
             ),
           ],
         ),
@@ -321,27 +315,14 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
         // Country & Language Chips
         Row(
           children: [
-            _buildBadgeChip('${profile.countryFlag} ${profile.country}'),
+            _buildBadgeChip(
+              isOwnProfile
+                  ? '${profile.countryFlag} ${profile.country}'
+                  : '${widget.countryFlag} ${widget.countryName}',
+            ),
             const SizedBox(width: 8),
             _buildBadgeChip('🌐 ${profile.language}'),
           ],
-        ),
-        const SizedBox(height: 16),
-
-        // Quick Edit Profile Banner Button
-        OutlinedButton.icon(
-          onPressed: () => _showEditProfileSheet(context),
-          style: OutlinedButton.styleFrom(
-            side: const BorderSide(color: AppColors.goldCoin, width: 1.2),
-            foregroundColor: AppColors.goldCoin,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            padding: const EdgeInsets.symmetric(vertical: 10),
-          ),
-          icon: const Icon(Icons.edit_rounded, size: 16),
-          label: const Text(
-            'Edit Personal Info, Country & Language',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-          ),
         ),
         const SizedBox(height: 24),
 
@@ -386,7 +367,7 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
               ),
             ),
             const SizedBox(width: 12),
-            // Charm Level Card
+            // Charm Level Card (dynamic from gems)
             Expanded(
               child: Container(
                 padding: const EdgeInsets.all(12),
@@ -412,9 +393,9 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                             color: Colors.purpleAccent,
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Text(
-                            '💎 LV2',
-                            style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                          child: Text(
+                            '💎 LV$charmLevel',
+                            style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
                           ),
                         ),
                       ],
@@ -429,28 +410,48 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
     );
   }
 
-  Widget _buildMomentsTab() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.05),
-              shape: BoxShape.circle,
+  Widget _buildMomentsTab(String targetUserId) {
+    return BlocBuilder<MomentsBloc, MomentsState>(
+      builder: (context, mState) {
+        final effectiveId = targetUserId.isNotEmpty
+            ? targetUserId
+            : (AuthSessionManager.currentUserId ?? '');
+        final userPosts = mState.posts
+            .where((p) => p.authorId == effectiveId)
+            .toList();
+
+        if (userPosts.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.05),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.auto_awesome_rounded, color: AppColors.goldCoin, size: 36),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'No moments posted yet',
+                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 14, fontWeight: FontWeight.w500),
+                ),
+              ],
             ),
-            alignment: Alignment.center,
-            child: const Icon(Icons.auto_awesome_rounded, color: AppColors.goldCoin, size: 36),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Moments synced with Supabase',
-            style: TextStyle(color: Color(0xFF94A3B8), fontSize: 14, fontWeight: FontWeight.w500),
-          ),
-        ],
-      ),
+          );
+        }
+
+        return ListView.separated(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+          itemCount: userPosts.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (_, idx) => MomentPostCard(post: userPosts[idx]),
+        );
+      },
     );
   }
 
@@ -505,7 +506,7 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                 );
               },
               icon: const Icon(Icons.call_rounded, size: 18),
-              label: const Text('Voice (120 💎/m)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              label: const Text('Voice (120 🪙/m)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF0D5E42),
                 foregroundColor: Colors.white,
@@ -538,7 +539,7 @@ class _UserDetailPageState extends State<UserDetailPage> with SingleTickerProvid
                 );
               },
               icon: const Icon(Icons.videocam_rounded, size: 20),
-              label: const Text('Video (240 💎/m)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              label: const Text('Video (240 🪙/m)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.goldCoin,
                 foregroundColor: Colors.black,

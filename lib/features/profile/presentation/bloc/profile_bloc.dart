@@ -23,6 +23,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<ProfileBalancesUpdatedFromRealtimeEvent>(_onProfileBalancesUpdatedFromRealtime);
     on<UpdateProfileDetailsEvent>(_onUpdateProfileDetails);
     on<SignOutEvent>(_onSignOut);
+    on<DeductCoinsEvent>(_onDeductCoins);
 
     // Initial dynamic fetch from Supabase
     add(LoadUserProfileEvent());
@@ -61,8 +62,11 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           .eq('id', currentUserId)
           .maybeSingle();
 
-      // If profile doesn't exist yet, insert a dynamic new profile for the user
+      // If profile doesn't exist yet, insert a dynamic new profile with 1-time 2,000-coin bonus
       if (profileRes == null) {
+        final bonusClaimed = await AuthSessionManager.claimOneTimeSignupBonus(currentUserId);
+        final double welcomeCoins = bonusClaimed ? 2000.0 : 0.0;
+
         await SupabaseConfig.client.from('profiles').insert({
           'id': currentUserId,
           'nickname': defaultName,
@@ -74,7 +78,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           'bio': AuthSessionManager.currentUserBio ?? '',
           'level': 1,
           'is_vip': false,
-          'coin_balance': 5000,
+          'coin_balance': welcomeCoins,
           'gem_balance': 0,
           'friends_count': 0,
           'following_count': 0,
@@ -82,6 +86,12 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           'visitors_count': 0,
           'is_online': true,
         });
+
+        await AuthSessionManager.markDeviceRegistered(
+          userId: currentUserId,
+          authMethod: 'auto_profile',
+          hint: defaultName,
+        );
 
         profileRes = await SupabaseConfig.client
             .from('profiles')
@@ -263,10 +273,9 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         }).eq('id', state.profile.userId);
 
         final withdrawalId = 'WD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-        final countryLabel = event.country == 'IN' ? '🇮🇳 India' : '🇧🇩 Bangladesh';
         final nameInfo = event.accountName.trim().isNotEmpty ? ' [Name: ${event.accountName.trim()}]' : '';
         final fullAccount = '${event.accountNumber.trim()}$nameInfo';
-        final gatewayInfo = '${event.gateway} ($countryLabel)';
+        final gatewayInfo = event.gateway.trim();
 
         await SupabaseConfig.client.from('withdrawals').insert({
           'id': withdrawalId,
@@ -461,6 +470,37 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     emit(_createInitialState());
   }
 
+  Future<void> _onDeductCoins(
+    DeductCoinsEvent event,
+    Emitter<ProfileState> emit,
+  ) async {
+    if (event.amount <= 0 || state.profile.coinBalance < event.amount) return;
+    final newCoins = (state.profile.coinBalance - event.amount).clamp(0.0, double.infinity);
+    emit(state.copyWith(profile: _cloneProfileWith(coinBalance: newCoins)));
+
+    final uid = state.profile.userId;
+    if (uid.isNotEmpty) {
+      try {
+        await SupabaseConfig.client
+            .from('profiles')
+            .update({'coin_balance': newCoins})
+            .eq('id', uid);
+      } catch (e) {
+        debugPrint('[ProfileBloc] Deduct coins Supabase error: $e');
+      }
+
+      await WalletTransactionService.recordAdminCoinCharge(
+        payerUserId: uid,
+        sourceType: event.sourceType,
+        coinsCharged: event.amount,
+        callerBalanceAfter: newCoins,
+        description: event.description,
+        referenceId: event.referenceId,
+      );
+      add(LoadTransactionsEvent());
+    }
+  }
+
   UserProfile _cloneProfileWith({
     double? coinBalance,
     double? gemBalance,
@@ -516,7 +556,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       fansCount: 0,
       visitorsCount: 0,
       gemBalance: 0.0,
-      coinBalance: 5000.0,
+      coinBalance: 2000.0,
     );
     return ProfileState(profile: profile);
   }
