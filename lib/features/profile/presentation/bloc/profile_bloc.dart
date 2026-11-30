@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
+import '../../../../core/services/meta_tracking_service.dart';
 import '../../../../core/services/wallet_transaction_service.dart';
 import '../../domain/entities/user_profile.dart';
 import '../../domain/entities/wallet_transaction.dart';
@@ -246,6 +247,13 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         createdAt: DateTime.now(),
       );
       await WalletTransactionService.recordTransaction(tx);
+      // Fire deduplicated Meta Conversions API Purchase event
+      MetaTrackingService.trackPurchase(
+        userId: state.profile.userId,
+        packageTitle: event.packageTitle,
+        coinsAmount: event.amount,
+        gateway: event.gateway,
+      );
       add(LoadTransactionsEvent());
     } catch (e) {
       debugPrint('[ProfileBloc] Recharge error: $e');

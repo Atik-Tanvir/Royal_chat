@@ -32,6 +32,7 @@ export const navigationCategories: NavCategory[] = [
     title: 'Monetization & Ads',
     items: [
       { name: 'Ads Run & Control', href: '/ads', iconName: 'Tv', badge: 'Hot' },
+      { name: 'Pixel & CAPI', href: '/tracking', iconName: 'Activity', badge: 'New' },
       { name: 'Banner Campaigns', href: '/banners', iconName: 'Image' },
     ],
   },

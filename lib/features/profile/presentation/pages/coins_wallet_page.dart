@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/config/auth_session_manager.dart';
+import '../../../../core/services/meta_tracking_service.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
 import '../bloc/profile_bloc.dart';
@@ -414,6 +416,18 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
   bool _isProcessing = false;
   final TextEditingController _senderController = TextEditingController();
   final TextEditingController _trxIdController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final priceStr = (widget.pkg['price']?.toString() ?? '0').replaceAll(RegExp(r'[^0-9.]'), '');
+    final priceVal = double.tryParse(priceStr) ?? 0.0;
+    MetaTrackingService.trackInitiateCheckout(
+      userId: AuthSessionManager.currentUserId ?? 'guest',
+      packageName: '${widget.pkg['coins']} Gold Coins',
+      priceUsd: priceVal,
+    );
+  }
 
   @override
   void dispose() {

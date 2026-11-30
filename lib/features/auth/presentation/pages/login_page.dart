@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
+import '../../../../core/services/meta_tracking_service.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/wallet_transaction_service.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
@@ -544,6 +545,14 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
           userId: userId,
           authMethod: authMethod,
           hint: email,
+        );
+
+        // Fire Meta Conversions API CompleteRegistration event
+        MetaTrackingService.trackRegistration(
+          userId: userId,
+          email: email.contains('@') ? email : null,
+          phone: email.contains('@') ? null : email,
+          authMethod: authMethod,
         );
 
         if (claimed) {

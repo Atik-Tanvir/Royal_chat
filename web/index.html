@@ -29,8 +29,61 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>user_app</title>
+  <title>Royal Chat Live</title>
   <link rel="manifest" href="manifest.json">
+  <!-- Dynamic Meta Pixel + Conversions API (CAPI) Deduplicated Loader -->
+  <script>
+    (function () {
+      function getCookie(name) {
+        var m = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+        return m ? decodeURIComponent(m[2]) : undefined;
+      }
+      function loadPixel(pixelId) {
+        if (!pixelId || window.__royalPixelInit === pixelId) return;
+        if (!window.fbq) {
+          var n = window.fbq = function () {
+            n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
+          };
+          if (!window._fbq) window._fbq = n;
+          n.push = n; n.loaded = true; n.version = '2.0'; n.queue = [];
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://connect.facebook.net/en_US/fbevents.js';
+          document.head.appendChild(s);
+        }
+        window.fbq('init', pixelId);
+        window.__royalPixelInit = pixelId;
+      }
+      fetch('/api/tracking/config')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (cfg) {
+          if (!cfg) return;
+          window.__royalMetaConfig = cfg;
+          if (cfg.pixelEnabled && cfg.pixelId) {
+            loadPixel(cfg.pixelId);
+            if (!cfg.events || cfg.events.PageView !== false) {
+              var eid = 'rc_pageview_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+              window.fbq('track', 'PageView', {}, { eventID: eid });
+              if (cfg.capiEnabled) {
+                fetch('/api/tracking/capi', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    eventName: 'PageView',
+                    eventId: eid,
+                    actionSource: 'website',
+                    channel: 'Flutter Web Pixel + CAPI',
+                    eventSourceUrl: window.location.href,
+                    userData: { fbp: getCookie('_fbp'), fbc: getCookie('_fbc') }
+                  })
+                }).catch(function () {});
+              }
+            }
+          }
+        })
+        .catch(function () {});
+    })();
+  </script>
 </head>
 <body>
   <!--
