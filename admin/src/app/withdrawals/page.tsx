@@ -11,6 +11,7 @@ import {
 import { Badge } from '../../shared/components/ui/Badge';
 import { Modal } from '../../shared/components/ui/Modal';
 import { Switch } from '../../shared/components/ui/Switch';
+import { PaymentMethodLogo } from '../../shared/components/ui/PaymentMethodLogo';
 import { formatGems, formatUSD, formatDate } from '../../shared/lib/utils';
 import {
   DollarSign,
@@ -119,13 +120,18 @@ export default function WithdrawalsPage() {
   const [copiedTargetId, setCopiedTargetId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
 
-  // Payout Gateways State (Strictly BD & IN only)
+  // Unified Manual Payout Gateways State (10 Official Methods)
   const [gateways, setGateways] = useState({
     bKash: true,
     nagad: true,
+    binanceBep20: true,
+    rocket: true,
+    epay: true,
     googlePay: true,
-    paytm: true,
     phonePe: true,
+    paytm: true,
+    pkrBankTransfer: true,
+    easypaisa: true,
     minWithdrawalUsd: 5,
   });
   const [isGatewaySaved, setIsGatewaySaved] = useState(false);
@@ -189,10 +195,20 @@ export default function WithdrawalsPage() {
     loadWithdrawals();
   }, []);
 
-  // Calculate local currency payout
+  // Calculate local / crypto currency payout
   function getLocalPayout(gateway: string, amountUsd: number): { text: string; code: string; symbol: string; value: number } {
-    const isIndia = gateway.includes('India') || gateway.includes('Google Pay') || gateway.includes('Paytm') || gateway.includes('PhonePe');
-    if (isIndia) {
+    const gw = (gateway || '').toLowerCase();
+    if (gw.includes('binance')) {
+      return { text: `${amountUsd.toFixed(2)} USDT (BEP20)`, code: 'USDT', symbol: '$', value: amountUsd };
+    }
+    if (gw.includes('epay')) {
+      return { text: `$${amountUsd.toFixed(2)} USD`, code: 'USD', symbol: '$', value: amountUsd };
+    }
+    if (gw.includes('pkr') || gw.includes('bank') || gw.includes('easypaisa')) {
+      const val = Math.round(amountUsd * 278);
+      return { text: `Rs ${val.toLocaleString()} PKR`, code: 'PKR', symbol: 'Rs', value: val };
+    }
+    if (gw.includes('google') || gw.includes('paytm') || gw.includes('phonepe') || gw.includes('india')) {
       const val = Math.round(amountUsd * 86);
       return { text: `₹ ${val.toLocaleString()} INR`, code: 'INR', symbol: '₹', value: val };
     }
@@ -255,16 +271,27 @@ export default function WithdrawalsPage() {
   }
 
   function autoGenerateTrxId() {
-    const prefix = activeTx?.gateway?.toUpperCase().includes('BKASH')
+    const gw = (activeTx?.gateway || '').toUpperCase();
+    const prefix = gw.includes('BKASH')
       ? 'BK'
-      : activeTx?.gateway?.toUpperCase().includes('NAGAD')
+      : gw.includes('NAGAD')
       ? 'NG'
-      : activeTx?.gateway?.toUpperCase().includes('GOOGLE')
+      : gw.includes('BINANCE')
+      ? 'BNB'
+      : gw.includes('ROCKET')
+      ? 'RK'
+      : gw.includes('EPAY')
+      ? 'EP'
+      : gw.includes('GOOGLE')
       ? 'GP'
-      : activeTx?.gateway?.toUpperCase().includes('PAYTM')
-      ? 'PT'
-      : activeTx?.gateway?.toUpperCase().includes('PHONEPE')
+      : gw.includes('PHONEPE')
       ? 'PP'
+      : gw.includes('PAYTM')
+      ? 'PT'
+      : gw.includes('PKR') || gw.includes('BANK')
+      ? 'PKR'
+      : gw.includes('EASYPAISA')
+      ? 'EZ'
       : 'TRX';
     const rand = Math.random().toString(36).substring(2, 7).toUpperCase();
     const timePart = Date.now().toString(36).substring(3).toUpperCase();
@@ -411,7 +438,7 @@ export default function WithdrawalsPage() {
             <span>Payout Requests & Fraud Protection</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Unified payout methods: bKash, Nagad, Google Pay, Paytm & PhonePe • Minimum $5.00 USD
+            Manual Admin payouts: bKash, Nagad, Binance (BEP20), Rocket, Epay, Google Pay, PhonePe, Paytm, PKR Bank Transfer &amp; Easypaisa • Min $5.00 USD
           </p>
         </div>
 
@@ -514,60 +541,29 @@ export default function WithdrawalsPage() {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <span>📱</span>
-              <span className="text-xs font-bold text-slate-300">bKash</span>
+          {[
+            { key: 'bKash', label: 'bKash' },
+            { key: 'nagad', label: 'Nagad' },
+            { key: 'binanceBep20', label: 'Binance (BEP20)' },
+            { key: 'rocket', label: 'Rocket' },
+            { key: 'epay', label: 'Epay' },
+            { key: 'googlePay', label: 'Google Pay' },
+            { key: 'phonePe', label: 'PhonePe' },
+            { key: 'paytm', label: 'Paytm' },
+            { key: 'pkrBankTransfer', label: 'PKR Bank Transfer' },
+            { key: 'easypaisa', label: 'Easypaisa' },
+          ].map((item) => (
+            <div key={item.key} className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <PaymentMethodLogo method={item.label} size={22} />
+                <span className="text-[11px] font-bold text-slate-200 truncate">{item.label}</span>
+              </div>
+              <Switch
+                checked={Boolean((gateways as any)[item.key])}
+                onChange={(c) => setGateways({ ...gateways, [item.key]: c })}
+              />
             </div>
-            <Switch
-              checked={gateways.bKash}
-              onChange={(c) => setGateways({ ...gateways, bKash: c })}
-            />
-          </div>
-
-          <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <span>⚡</span>
-              <span className="text-xs font-bold text-slate-300">Nagad</span>
-            </div>
-            <Switch
-              checked={gateways.nagad}
-              onChange={(c) => setGateways({ ...gateways, nagad: c })}
-            />
-          </div>
-
-          <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <span>💳</span>
-              <span className="text-xs font-bold text-slate-300">Google Pay</span>
-            </div>
-            <Switch
-              checked={gateways.googlePay}
-              onChange={(c) => setGateways({ ...gateways, googlePay: c })}
-            />
-          </div>
-
-          <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <span>💰</span>
-              <span className="text-xs font-bold text-slate-300">Paytm</span>
-            </div>
-            <Switch
-              checked={gateways.paytm}
-              onChange={(c) => setGateways({ ...gateways, paytm: c })}
-            />
-          </div>
-
-          <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <span>🟣</span>
-              <span className="text-xs font-bold text-slate-300">PhonePe</span>
-            </div>
-            <Switch
-              checked={gateways.phonePe}
-              onChange={(c) => setGateways({ ...gateways, phonePe: c })}
-            />
-          </div>
+          ))}
 
           <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
             <span className="text-xs font-bold text-slate-300">Min Payout ($)</span>
@@ -594,12 +590,17 @@ export default function WithdrawalsPage() {
             onChange={(e) => setGatewayFilter(e.target.value)}
             className="px-3 py-1.5 rounded-xl bg-[#11221D] border border-[#1C3830] text-xs font-bold text-slate-300 focus:outline-none"
           >
-            <option value="All">All Payment Methods</option>
-            <option value="bKash">📱 bKash</option>
-            <option value="Nagad">⚡ Nagad</option>
-            <option value="Google Pay">💳 Google Pay</option>
-            <option value="Paytm">💰 Paytm</option>
-            <option value="PhonePe">🟣 PhonePe</option>
+            <option value="All">All Payment Methods (10)</option>
+            <option value="bKash">bKash</option>
+            <option value="Nagad">Nagad</option>
+            <option value="Binance">Binance (BEP20)</option>
+            <option value="Rocket">Rocket</option>
+            <option value="Epay">Epay</option>
+            <option value="Google Pay">Google Pay</option>
+            <option value="PhonePe">PhonePe</option>
+            <option value="Paytm">Paytm</option>
+            <option value="PKR Bank">PKR Bank Transfer</option>
+            <option value="Easypaisa">Easypaisa</option>
           </select>
 
           {/* Risk Filter */}
@@ -677,10 +678,15 @@ export default function WithdrawalsPage() {
 
                   {/* Gateway */}
                   <td className="py-3 px-4">
-                    <div className="font-bold text-slate-200">{w.gateway}</div>
-                    <span className="text-[10px] text-cyan-400 font-mono">
-                      {formatGems(w.gems)} gems
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <PaymentMethodLogo method={w.gateway} size={28} />
+                      <div>
+                        <div className="font-bold text-slate-200">{w.gateway}</div>
+                        <span className="text-[10px] text-cyan-400 font-mono">
+                          {formatGems(w.gems)} gems
+                        </span>
+                      </div>
+                    </div>
                   </td>
 
                   {/* Recipient Phone / UPI with 1-Click Copy */}
@@ -688,7 +694,7 @@ export default function WithdrawalsPage() {
                     <div className="flex items-center gap-2">
                       <div className="font-mono">
                         <span className="text-amber-400 font-bold text-xs block">{cleanNumber}</span>
-                        {w.account_number && w.account_number.includes('[Name:') && (
+                        {w.account_number && w.account_number.includes('[') && (
                           <span className="text-[10px] text-slate-400 block">
                             {w.account_number.substring(w.account_number.indexOf('['))}
                           </span>
@@ -837,7 +843,7 @@ export default function WithdrawalsPage() {
                   <span className="text-amber-400 font-mono font-black text-sm">
                     {extractTargetNumber(activeTx.account_number, activeTx.gateway)}
                   </span>
-                  {activeTx.account_number && activeTx.account_number.includes('[Name:') && (
+                  {activeTx.account_number && activeTx.account_number.includes('[') && (
                     <span className="text-[11px] text-slate-300 block">
                       {activeTx.account_number.substring(activeTx.account_number.indexOf('['))}
                     </span>

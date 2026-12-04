@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/services/meta_tracking_service.dart';
+import '../../../../core/services/payout_methods_service.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/widgets/payment_method_logo.dart';
 import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
 import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
 import '../bloc/profile_bloc.dart';
@@ -442,59 +444,13 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
     super.dispose();
   }
 
-  final List<Map<String, String>> _paymentMethods = [
-    {
-      'name': 'bKash',
-      'icon': '📱',
-      'desc': 'Send Money to Admin Personal',
-      'adminNumber': '01812345678',
-      'inputLabel': 'Your Sender bKash Number (11 digits)',
-      'hint': '01XXXXXXXXX',
-    },
-    {
-      'name': 'Nagad',
-      'icon': '⚡',
-      'desc': 'Send Money to Admin Personal',
-      'adminNumber': '01912345678',
-      'inputLabel': 'Your Sender Nagad Number (11 digits)',
-      'hint': '01XXXXXXXXX',
-    },
-    {
-      'name': 'Google Pay',
-      'icon': '💳',
-      'desc': 'Instant GPay / UPI Transfer',
-      'adminNumber': 'gamegala.pay@oksbi',
-      'inputLabel': 'Your Sender Phone / UPI ID',
-      'hint': '9876543210 or yourname@upi',
-    },
-    {
-      'name': 'Paytm',
-      'icon': '💰',
-      'desc': 'Paytm Wallet or UPI Transfer',
-      'adminNumber': 'gamegala.pay@paytm',
-      'inputLabel': 'Your Sender Phone / UPI ID',
-      'hint': '9876543210 or yourname@upi',
-    },
-    {
-      'name': 'PhonePe',
-      'icon': '🟣',
-      'desc': 'PhonePe UPI Direct Transfer',
-      'adminNumber': 'gamegala.pay@ybl',
-      'inputLabel': 'Your Sender Phone / UPI ID',
-      'hint': '9876543210 or yourname@upi',
-    },
-  ];
-
   @override
   Widget build(BuildContext context) {
     final coins = widget.pkg['coins'] as String;
     final bonus = widget.pkg['bonus'] as String;
     final price = widget.pkg['price'] as String;
     final rawAmount = widget.pkg['raw'] as double;
-    final selectedMethodData = _paymentMethods.firstWhere(
-      (m) => m['name'] == _selectedMethod,
-      orElse: () => _paymentMethods.first,
-    );
+    final selectedSpec = PayoutMethodsService.specFor(_selectedMethod);
 
     return SingleChildScrollView(
       child: Container(
@@ -585,11 +541,14 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
             ),
             const SizedBox(height: 6),
             DropdownButtonFormField<String>(
-              value: _selectedMethod,
+              value: PayoutMethodsService.allMethods.any((m) => m.name == _selectedMethod)
+                  ? _selectedMethod
+                  : 'bKash',
+              isExpanded: true,
               decoration: InputDecoration(
                 filled: true,
                 fillColor: const Color(0xFFF8FAFC),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(color: Colors.grey.shade300),
@@ -604,27 +563,22 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
                 ),
               ),
               dropdownColor: Colors.white,
-              items: _paymentMethods.map((m) {
+              items: PayoutMethodsService.allMethods.map((m) {
                 return DropdownMenuItem<String>(
-                  value: m['name'],
+                  value: m.name,
                   child: Row(
                     children: [
-                      Text(m['icon']!, style: const TextStyle(fontSize: 18)),
+                      PaymentMethodLogo(methodName: m.name, size: 26),
                       const SizedBox(width: 10),
-                      Text(
-                        m['name']!,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '(${m['desc']})',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
+                      Flexible(
+                        child: Text(
+                          m.name,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: Color(0xFF0F172A),
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -655,17 +609,17 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Send $price to Official Admin $_selectedMethod:',
+                          'Send $price to Official Admin ${selectedSpec.name}:',
                           style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          selectedMethodData['adminNumber'] ?? '',
+                          selectedSpec.adminReceivingDetails,
                           style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: 13,
                             fontWeight: FontWeight.w900,
                             color: Color(0xFF0F172A),
-                            letterSpacing: 0.5,
+                            letterSpacing: 0.4,
                           ),
                         ),
                       ],
@@ -683,7 +637,7 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
                     icon: const Icon(Icons.copy_rounded, size: 14),
                     label: const Text('Copy', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                     onPressed: () {
-                      final numToCopy = selectedMethodData['adminNumber'] ?? '';
+                      final numToCopy = selectedSpec.adminReceivingDetails;
                       Clipboard.setData(ClipboardData(text: numToCopy));
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text('Copied $numToCopy to clipboard!')),
@@ -695,13 +649,13 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
             ),
             const SizedBox(height: 12),
 
-            // Sender Phone / UPI
+            // Sender Phone / UPI / Wallet
             TextField(
               controller: _senderController,
               decoration: InputDecoration(
-                labelText: selectedMethodData['inputLabel'],
+                labelText: 'Your Sender ${selectedSpec.accountLabel}',
                 labelStyle: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                hintText: selectedMethodData['hint'],
+                hintText: selectedSpec.accountHint,
                 hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),

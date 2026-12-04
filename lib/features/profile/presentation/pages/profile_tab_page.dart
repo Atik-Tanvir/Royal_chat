@@ -23,6 +23,9 @@ import 'backpack_store_page.dart';
 import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
 import '../../../moments/presentation/pages/social_profile_page.dart';
 import '../widgets/edit_profile_sheet.dart';
+import '../widgets/payout_methods_sheet.dart';
+import '../../../../core/services/payout_methods_service.dart';
+import '../../../../core/widgets/payment_method_logo.dart';
 
 class ProfileTabPage extends StatelessWidget {
   const ProfileTabPage({super.key});
@@ -608,6 +611,30 @@ class ProfileTabPage extends StatelessWidget {
           ),
           Divider(color: Colors.white.withOpacity(0.06), height: 1),
           _buildMenuItem(
+            icon: Icons.account_balance_wallet_outlined,
+            iconColor: AppColors.gemEmerald,
+            title: 'Payout Methods (Bind & Default)',
+            onTap: () async {
+              final existing = await PayoutMethodsService.loadBoundAccounts();
+              if (!context.mounted) return;
+              final chosen = await PayoutMethodsSheet.show(
+                context,
+                initialAccounts: existing,
+              );
+              if (chosen != null && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      '${chosen.methodName} saved${chosen.isDefault ? ' & set as Default' : ''}',
+                    ),
+                    backgroundColor: AppColors.gemEmerald,
+                  ),
+                );
+              }
+            },
+          ),
+          Divider(color: Colors.white.withOpacity(0.06), height: 1),
+          _buildMenuItem(
             icon: Icons.person_add_rounded,
             iconColor: AppColors.gemEmerald,
             title: 'Invite Friends',
@@ -720,39 +747,78 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
   String _selectedGateway = 'bKash';
   final TextEditingController _accountController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _bankNameController = TextEditingController();
   final TextEditingController _gemsController = TextEditingController(text: '5000');
+  List<BoundPayoutAccount> _boundAccounts = [];
+  bool _saveAsDefault = true;
 
-  static const List<Map<String, String>> _payoutGateways = [
-    {'name': 'bKash', 'icon': '📱', 'type': 'mobile'},
-    {'name': 'Nagad', 'icon': '⚡', 'type': 'mobile'},
-    {'name': 'Google Pay', 'icon': '💳', 'type': 'upi'},
-    {'name': 'Paytm', 'icon': '💰', 'type': 'upi'},
-    {'name': 'PhonePe', 'icon': '🟣', 'type': 'upi'},
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedMethods();
+  }
+
+  Future<void> _loadSavedMethods() async {
+    final loaded = await PayoutMethodsService.loadBoundAccounts();
+    if (!mounted) return;
+    setState(() {
+      _boundAccounts = loaded;
+      if (loaded.isNotEmpty) {
+        final def = loaded.firstWhere(
+          (a) => a.isDefault,
+          orElse: () => loaded.first,
+        );
+        _selectedGateway = def.methodName;
+        _applyBoundAccountFields(def);
+      }
+    });
+  }
+
+  BoundPayoutAccount? _boundFor(String method) {
+    for (final a in _boundAccounts) {
+      if (a.methodName.toLowerCase() == method.toLowerCase()) return a;
+    }
+    return null;
+  }
+
+  void _applyBoundAccountFields(BoundPayoutAccount? bound) {
+    if (bound != null) {
+      _accountController.text = bound.accountNumber;
+      _nameController.text = bound.holderName;
+      _bankNameController.text = bound.bankName;
+      _saveAsDefault = bound.isDefault;
+    } else {
+      _accountController.clear();
+      _bankNameController.clear();
+      _saveAsDefault = _boundAccounts.isEmpty;
+    }
+  }
 
   @override
   void dispose() {
     _accountController.dispose();
     _nameController.dispose();
+    _bankNameController.dispose();
     _gemsController.dispose();
     super.dispose();
   }
-
-  bool get _isMobileWallet => _selectedGateway == 'bKash' || _selectedGateway == 'Nagad';
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<ProfileBloc, ProfileState>(
       builder: (context, state) {
         final currentGems = state.profile.gemBalance;
+        final spec = PayoutMethodsService.specFor(_selectedGateway);
         final double gemsToWithdraw = double.tryParse(_gemsController.text) ?? 5000.0;
         final double usdAmount = gemsToWithdraw / 1000.0;
-        final double localCurrencyAmount = _isMobileWallet
-            ? usdAmount * 120.0
-            : usdAmount * 86.0;
-        final String localCurrencySymbol = _isMobileWallet ? '৳' : '₹';
-        final String localCurrencyCode = _isMobileWallet ? 'BDT' : 'INR';
+        final double localCurrencyAmount = usdAmount * spec.usdExchangeRate;
+        final String localCurrencySymbol = spec.currencySymbol;
+        final String localCurrencyCode = spec.currencyCode;
         final bool hasMinBalance = currentGems >= 5000.0;
+        final isUsdOrCrypto = spec.currencyCode == 'USD' || spec.currencyCode == 'USDT';
+        final formattedLocal = isUsdOrCrypto
+            ? '${localCurrencySymbol}${localCurrencyAmount.toStringAsFixed(2)} $localCurrencyCode'
+            : '${localCurrencySymbol}${localCurrencyAmount.toStringAsFixed(0)} $localCurrencyCode';
 
         return Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -862,17 +928,57 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                       ),
                     ),
 
-                  // Unified Payment Method Dropdown (No Country Mention)
-                  const Text('Payment Method', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
+                  // Unified Payment Method Dropdown (Official Logos, Bound & Default support)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Payment Method', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
+                      GestureDetector(
+                        onTap: () async {
+                          final chosen = await PayoutMethodsSheet.show(
+                            context,
+                            initialAccounts: _boundAccounts,
+                            selectedMethod: _selectedGateway,
+                          );
+                          await _loadSavedMethods();
+                          if (chosen != null && mounted) {
+                            setState(() {
+                              _selectedGateway = chosen.methodName;
+                              _applyBoundAccountFields(chosen);
+                            });
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: AppColors.gemEmerald.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.gemEmerald.withValues(alpha: 0.5)),
+                          ),
+                          child: const Text(
+                            'Manage / Bind Methods',
+                            style: TextStyle(
+                              color: AppColors.gemEmerald,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    value: _selectedGateway,
+                    value: PayoutMethodsService.allMethods.any((m) => m.name == _selectedGateway)
+                        ? _selectedGateway
+                        : 'bKash',
+                    isExpanded: true,
                     dropdownColor: const Color(0xFF0A241D),
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                     decoration: InputDecoration(
                       filled: true,
                       fillColor: Colors.black26,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                         borderSide: const BorderSide(color: Colors.white24),
@@ -886,38 +992,85 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                         borderSide: const BorderSide(color: AppColors.gemEmerald, width: 1.5),
                       ),
                     ),
-                    items: _payoutGateways.map((g) {
+                    items: PayoutMethodsService.allMethods.map((m) {
+                      final bound = _boundFor(m.name);
                       return DropdownMenuItem<String>(
-                        value: g['name'],
+                        value: m.name,
                         child: Row(
                           children: [
-                            Text(g['icon']!, style: const TextStyle(fontSize: 18)),
+                            PaymentMethodLogo(methodName: m.name, size: 28),
                             const SizedBox(width: 10),
-                            Text(g['name']!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                            Expanded(
+                              child: Text(
+                                m.name,
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (bound?.isDefault == true)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.gemEmerald.withValues(alpha: 0.25),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'DEFAULT',
+                                  style: TextStyle(color: AppColors.gemEmerald, fontSize: 9, fontWeight: FontWeight.w900),
+                                ),
+                              )
+                            else if (bound != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.white12,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'SAVED',
+                                  style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.bold),
+                                ),
+                              ),
                           ],
                         ),
                       );
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) {
-                        setState(() => _selectedGateway = val);
+                        setState(() {
+                          _selectedGateway = val;
+                          _applyBoundAccountFields(_boundFor(val));
+                        });
                       }
                     },
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
-                  // Account / Phone Number Input
+                  if (spec.requiresBankName) ...[
+                    TextField(
+                      controller: _bankNameController,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        labelText: 'Bank Name (PKR Bank Transfer)',
+                        labelStyle: const TextStyle(color: Colors.white60, fontSize: 13),
+                        hintText: 'e.g. Meezan Bank, HBL, UBL, Bank Alfalah',
+                        hintStyle: const TextStyle(color: Colors.white24, fontSize: 12),
+                        filled: true,
+                        fillColor: Colors.black26,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+
+                  // Account / Wallet / UPI Input
                   TextField(
                     controller: _accountController,
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
-                      labelText: _isMobileWallet
-                          ? '$_selectedGateway Mobile Number (11 Digits)'
-                          : '$_selectedGateway Phone Number / UPI ID',
+                      labelText: spec.accountLabel,
                       labelStyle: const TextStyle(color: Colors.white60, fontSize: 13),
-                      hintText: _isMobileWallet
-                          ? 'e.g. 01712345678'
-                          : 'e.g. 9876543210 or yourname@oksbi',
+                      hintText: spec.accountHint,
                       hintStyle: const TextStyle(color: Colors.white24, fontSize: 12),
                       filled: true,
                       fillColor: Colors.black26,
@@ -940,7 +1093,25 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 6),
+
+                  // Default & Save toggle
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    activeThumbColor: AppColors.gemEmerald,
+                    title: Text(
+                      'Save & Set $_selectedGateway as Default',
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'Admin will pay to this saved account by default',
+                      style: TextStyle(color: Colors.white54, fontSize: 10),
+                    ),
+                    value: _saveAsDefault,
+                    onChanged: (v) => setState(() => _saveAsDefault = v),
+                  ),
+                  const SizedBox(height: 6),
 
                   // Gems Input
                   TextField(
@@ -951,7 +1122,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                     decoration: InputDecoration(
                       labelText: 'Gems Amount (Min: 5,000 = \$5.00 USD)',
                       labelStyle: const TextStyle(color: Colors.white60, fontSize: 13),
-                      helperText: 'Payout: \$${usdAmount.toStringAsFixed(2)} USD  ≈  $localCurrencySymbol${localCurrencyAmount.toStringAsFixed(0)} $localCurrencyCode',
+                      helperText: 'Payout: \$${usdAmount.toStringAsFixed(2)} USD  ≈  $formattedLocal (${spec.feeLabel})',
                       helperStyle: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold),
                       filled: true,
                       fillColor: Colors.black26,
@@ -969,7 +1140,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                       border: Border.all(color: Colors.white10),
                     ),
                     child: Text(
-                      '📌 Owner/Admin will transfer $localCurrencySymbol${localCurrencyAmount.toStringAsFixed(0)} $localCurrencyCode to your $_selectedGateway account upon review. Minimum threshold is strictly \$5.00 USD.',
+                      '📌 Admin will manually transfer $formattedLocal to your $_selectedGateway account upon review (${spec.arrivalLabel}). Minimum threshold is strictly \$5.00 USD.',
                       style: const TextStyle(color: Colors.white54, fontSize: 11),
                     ),
                   ),
@@ -983,7 +1154,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                     ),
                     onPressed: !hasMinBalance
                         ? null
-                        : () {
+                        : () async {
                             final gems = double.tryParse(_gemsController.text) ?? 0;
                             if (gems < 5000) {
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -995,52 +1166,20 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                               return;
                             }
 
-                            final accountNum = _accountController.text.trim();
-                            if (accountNum.isEmpty) {
+                            final validationErr = PayoutMethodsService.validateAccount(
+                              methodName: _selectedGateway,
+                              accountNumber: _accountController.text,
+                              holderName: _nameController.text,
+                              bankName: _bankNameController.text,
+                            );
+                            if (validationErr != null) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text(_isMobileWallet
-                                      ? 'Please enter your 11-digit $_selectedGateway number'
-                                      : 'Please enter your $_selectedGateway UPI ID or Phone'),
+                                  content: Text(validationErr),
                                   backgroundColor: Colors.redAccent,
                                 ),
                               );
                               return;
-                            }
-
-                            if (_nameController.text.trim().isEmpty) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Please enter the account holder full name'),
-                                  backgroundColor: Colors.redAccent,
-                                ),
-                              );
-                              return;
-                            }
-
-                            if (_isMobileWallet) {
-                              final mobileRegex = RegExp(r'^01[3-9]\d{8}$');
-                              if (!mobileRegex.hasMatch(accountNum)) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Invalid $_selectedGateway number! Must be 11 digits starting with 01 (e.g. 017XXXXXXXX)'),
-                                    backgroundColor: Colors.redAccent,
-                                  ),
-                                );
-                                return;
-                              }
-                            } else {
-                              final isUpi = accountNum.contains('@') && accountNum.length >= 5;
-                              final is10DigitPhone = RegExp(r'^\d{10}$').hasMatch(accountNum);
-                              if (!isUpi && !is10DigitPhone) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Invalid $_selectedGateway details! Enter a 10-digit phone number or UPI ID (e.g. user@bank)'),
-                                    backgroundColor: Colors.redAccent,
-                                  ),
-                                );
-                                return;
-                              }
                             }
 
                             if (currentGems < gems) {
@@ -1053,12 +1192,33 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                               return;
                             }
 
+                            final accountNum = _accountController.text.trim();
+                            final holderName = _nameController.text.trim();
+                            final bankName = _bankNameController.text.trim();
+
+                            // Persist bound payout account & optional default flag
+                            await PayoutMethodsService.saveBoundAccount(
+                              BoundPayoutAccount(
+                                methodName: _selectedGateway,
+                                accountNumber: accountNum,
+                                holderName: holderName,
+                                bankName: bankName,
+                                isDefault: _saveAsDefault,
+                                updatedAt: DateTime.now(),
+                              ),
+                            );
+
+                            if (!context.mounted) return;
+                            final fullAccInfo = bankName.isNotEmpty
+                                ? '$accountNum [Bank: $bankName]'
+                                : accountNum;
+
                             context.read<ProfileBloc>().add(
                                   WithdrawGemsEvent(
                                     gems,
                                     gateway: _selectedGateway,
-                                    accountNumber: accountNum,
-                                    accountName: _nameController.text.trim(),
+                                    accountNumber: fullAccInfo,
+                                    accountName: holderName,
                                   ),
                                 );
 

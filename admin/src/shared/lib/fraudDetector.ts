@@ -134,17 +134,52 @@ export function analyzeWithdrawalsFraud({
       );
     }
 
-    // Rule F: Gateway format validation (BD wallets vs UPI/Global) (+35)
+    // Rule F: Gateway format validation (all 10 official methods) (+35)
     let isInvalidFormat = false;
     const gw = (w.gateway || '').toLowerCase();
-    const isBdMobileWallet = gw.includes('bkash') || gw.includes('nagad') || gw.includes('rocket');
-    if (isBdMobileWallet) {
+    const isBd11 = gw.includes('bkash') || gw.includes('nagad');
+    if (isBd11) {
       const mobileRegex = /^01[3-9]\d{8}$/;
       const pureDigits = cleanDest.replace(/\D/g, '');
       if (!mobileRegex.test(pureDigits)) {
         isInvalidFormat = true;
         score += 35;
         flags.push('❌ Invalid Mobile Wallet: Must be 11 digits starting with 013-019');
+      }
+    } else if (gw.includes('rocket')) {
+      const pureDigits = cleanDest.replace(/\D/g, '');
+      if (!/^01[3-9]\d{8,9}$/.test(pureDigits)) {
+        isInvalidFormat = true;
+        score += 35;
+        flags.push('❌ Invalid Rocket Number: Must be 11 or 12 digits starting with 01');
+      }
+    } else if (gw.includes('easypaisa')) {
+      const pureDigits = cleanDest.replace(/\D/g, '');
+      if (!/^(?:03|923)\d{9}$/.test(pureDigits)) {
+        isInvalidFormat = true;
+        score += 35;
+        flags.push('❌ Invalid Easypaisa Number: Expected 11 digits starting with 03');
+      }
+    } else if (gw.includes('binance')) {
+      const isBep20 = /^0x[a-fA-F0-9]{40}$/.test(cleanDest);
+      const isPayId = /^\d{6,16}$/.test(cleanDest);
+      if (!isBep20 && !isPayId) {
+        isInvalidFormat = true;
+        score += 35;
+        flags.push('❌ Invalid Binance BEP20 Address / Pay ID');
+      }
+    } else if (gw.includes('epay')) {
+      const validEpay = (cleanDest.includes('@') && cleanDest.length >= 6) || /^[a-zA-Z0-9._-]{5,}$/.test(cleanDest);
+      if (!validEpay) {
+        isInvalidFormat = true;
+        score += 35;
+        flags.push('❌ Invalid Epay Email / Account ID');
+      }
+    } else if (gw.includes('pkr') || gw.includes('bank')) {
+      if (cleanDest.replace(/\s+/g, '').length < 8) {
+        isInvalidFormat = true;
+        score += 35;
+        flags.push('❌ Invalid PKR Bank Account / IBAN (too short)');
       }
     } else {
       const hasAt = cleanDest.includes('@') && cleanDest.length >= 5;
