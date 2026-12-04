@@ -39,10 +39,7 @@ export default function SettingsPage() {
   const [authSettings, setAuthSettings] = useState({
     googleLoginEnabled: true,
     emailLoginEnabled: true,
-    phoneOtpEnabled: true,
     allowGuestLogin: true,
-    smsProvider: 'Supabase Phone Auth (Twilio Gateway)',
-    otpCooldownSeconds: 60,
     googleClientId: '1092837465-royalgamegala.apps.googleusercontent.com',
   });
 
@@ -443,7 +440,7 @@ export default function SettingsPage() {
           <Badge variant="emerald">Security Active</Badge>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {/* Google Sign-In */}
           <div className="p-4 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -478,23 +475,6 @@ export default function SettingsPage() {
             />
           </div>
 
-          {/* Phone OTP Verification */}
-          <div className="p-4 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                <Phone className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white">Phone Number + OTP</p>
-                <span className="text-[10px] text-slate-400">6-digit SMS verification code</span>
-              </div>
-            </div>
-            <Switch
-              checked={authSettings.phoneOtpEnabled}
-              onChange={(checked) => setAuthSettings({ ...authSettings, phoneOtpEnabled: checked })}
-            />
-          </div>
-
           {/* One-Click Guest Mode */}
           <div className="p-4 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -509,27 +489,6 @@ export default function SettingsPage() {
             <Switch
               checked={authSettings.allowGuestLogin}
               onChange={(checked) => setAuthSettings({ ...authSettings, allowGuestLogin: checked })}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-          <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1">SMS OTP Gateway Provider</label>
-            <input
-              type="text"
-              value={authSettings.smsProvider}
-              onChange={(e) => setAuthSettings({ ...authSettings, smsProvider: e.target.value })}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-[#1C3830] text-xs text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1">OTP Resend Cooldown (Seconds)</label>
-            <input
-              type="number"
-              value={authSettings.otpCooldownSeconds}
-              onChange={(e) => setAuthSettings({ ...authSettings, otpCooldownSeconds: parseInt(e.target.value) || 60 })}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-[#1C3830] text-xs text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
         </div>
@@ -714,7 +673,7 @@ export default function SettingsPage() {
         </div>
 
         <form onSubmit={handleSaveSettings} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-300 mb-1">Latest Version Released</label>
               <input

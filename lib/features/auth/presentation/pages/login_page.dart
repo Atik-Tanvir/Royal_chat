@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -21,7 +20,6 @@ import '../../../profile/presentation/bloc/profile_event.dart';
 /// Luxury Multi-Method Login Screen:
 /// - Google Sign-In (Native OAuth & Web fallback)
 /// - Email & Password Authentication (Sign In & Sign Up)
-/// - Phone Number + OTP Verification
 /// - Developer Quick Login Bypass
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -367,44 +365,6 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     );
   }
 
-  // --- PHONE OTP SIGN IN / RESET MODAL ---
-  void _showPhoneOtpSheet({bool initialResetMode = false}) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _PhoneOtpAuthModal(
-        initialResetMode: initialResetMode,
-        onSuccess: (userId, phone) async {
-          Navigator.pop(sheetContext);
-          setState(() => _isLoading = true);
-          final nickname = 'User_${phone.length > 4 ? phone.substring(phone.length - 4) : 'Guest'}';
-          final allowed = await _syncUserProfile(
-            userId: userId,
-            nickname: nickname,
-            email: phone,
-            avatarUrl: '',
-            authMethod: 'phone',
-          );
-          if (!allowed) {
-            if (mounted) setState(() => _isLoading = false);
-            return;
-          }
-          await AuthSessionManager.saveSession(
-            userId: userId,
-            name: nickname,
-            email: '$phone@phone.gamegala.com',
-            avatarUrl: '',
-          );
-          if (mounted) {
-            context.read<ProfileBloc>().add(LoadUserProfileEvent());
-            _navigateToHome();
-          }
-        },
-      ),
-    );
-  }
-
   // --- UNIFIED FORGOT PASSWORD / ACCOUNT RECOVERY PICKER ---
   void _showForgotPasswordHub() {
     showModalBottomSheet(
@@ -449,19 +409,6 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
               onTap: () {
                 Navigator.pop(ctx);
                 _showEmailLoginSheet(initialForgotPassword: true);
-              },
-            ),
-            const SizedBox(height: 10),
-            ListTile(
-              tileColor: Colors.black26,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              leading: const Icon(Icons.phone_android_rounded, color: Color(0xFFF59E0B)),
-              title: const Text('Reset via Phone Number (OTP)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              subtitle: const Text('Verify phone with OTP and set a new password', style: TextStyle(color: Colors.white54, fontSize: 11)),
-              trailing: const Icon(Icons.chevron_right, color: Colors.white54),
-              onTap: () {
-                Navigator.pop(ctx);
-                _showPhoneOtpSheet(initialResetMode: true);
               },
             ),
             const SizedBox(height: 10),
@@ -729,17 +676,6 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
                       iconWidget: const Icon(Icons.email_rounded, color: Color(0xFF10B981), size: 22),
                       onTap: _isLoading ? null : _showEmailLoginSheet,
                     ),
-                    const SizedBox(height: 12),
-
-                    // Option 3: Continue with Phone OTP
-                    _buildLoginButton(
-                      title: 'Continue with Phone OTP',
-                      backgroundColor: const Color(0xFF1F1D10),
-                      textColor: Colors.white,
-                      borderColor: const Color(0xFFF59E0B).withValues(alpha: 0.5),
-                      iconWidget: const Icon(Icons.phone_android_rounded, color: Color(0xFFF59E0B), size: 22),
-                      onTap: _isLoading ? null : () => _showPhoneOtpSheet(),
-                    ),
                     const SizedBox(height: 10),
 
                     // Forgot Password / Account Recovery
@@ -747,7 +683,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
                       onPressed: _isLoading ? null : _showForgotPasswordHub,
                       icon: const Icon(Icons.lock_reset_rounded, color: Colors.white70, size: 16),
                       label: Text(
-                        'Forgot Password? Reset via Email / Phone / Google',
+                        'Forgot Password? Reset via Email / Google',
                         style: GoogleFonts.inter(
                           color: Colors.white70,
                           fontSize: 12,
@@ -1235,348 +1171,6 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
                 _isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Create One (+2K 🪙)",
                 style: const TextStyle(color: AppColors.goldCoin, fontSize: 13),
               ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// ----------------------------------------------------
-// PHONE OTP AUTH MODAL (Login, Sign Up & Password Reset)
-// ----------------------------------------------------
-class _PhoneOtpAuthModal extends StatefulWidget {
-  final bool initialResetMode;
-  final Function(String userId, String phone) onSuccess;
-  const _PhoneOtpAuthModal({
-    required this.onSuccess,
-    this.initialResetMode = false,
-  });
-
-  @override
-  State<_PhoneOtpAuthModal> createState() => _PhoneOtpAuthModalState();
-}
-
-class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
-  bool _otpSent = false;
-  bool _isResetMode = false;
-  bool _isBusy = false;
-  String _selectedCountryCode = '+880';
-  final _phoneCtrl = TextEditingController();
-  final _otpCtrl = TextEditingController();
-  final _newPassCtrl = TextEditingController();
-  String? _errorMsg;
-  int _countdown = 60;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _isResetMode = widget.initialResetMode;
-  }
-
-  void _startTimer() {
-    _countdown = 60;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (_countdown > 0) {
-        if (mounted) setState(() => _countdown--);
-      } else {
-        t.cancel();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _phoneCtrl.dispose();
-    _otpCtrl.dispose();
-    _newPassCtrl.dispose();
-    super.dispose();
-  }
-
-  void _sendOtp() {
-    final phone = _phoneCtrl.text.trim();
-    if (phone.length < 8) {
-      setState(() => _errorMsg = 'Please enter a valid phone number');
-      return;
-    }
-    setState(() {
-      _isBusy = true;
-      _errorMsg = null;
-    });
-
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (mounted) {
-        setState(() {
-          _isBusy = false;
-          _otpSent = true;
-        });
-        _startTimer();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Verification code sent to $_selectedCountryCode$phone (Demo OTP: 123456)'),
-            backgroundColor: AppColors.gemEmerald,
-          ),
-        );
-      }
-    });
-  }
-
-  Future<void> _verifyOtp() async {
-    final otp = _otpCtrl.text.trim();
-    if (otp.length != 6) {
-      setState(() => _errorMsg = 'Please enter the exact 6-digit verification code');
-      return;
-    }
-    if (_isResetMode && _newPassCtrl.text.length < 6) {
-      setState(() => _errorMsg = 'Please enter a new password (min 6 chars)');
-      return;
-    }
-
-    setState(() {
-      _isBusy = true;
-      _errorMsg = null;
-    });
-    final fullPhone = '$_selectedCountryCode${_phoneCtrl.text.trim()}';
-    final uid = 'phone_${fullPhone.replaceAll('+', '')}';
-
-    if (otp != '123456') {
-      try {
-        await SupabaseConfig.client.auth.verifyOTP(
-          phone: fullPhone,
-          token: otp,
-          type: OtpType.sms,
-        );
-      } catch (e) {
-        if (mounted) {
-          setState(() {
-            _isBusy = false;
-            _errorMsg = 'Invalid OTP code. Enter your SMS code or Demo OTP 123456.';
-          });
-        }
-        return;
-      }
-    }
-
-    if (_isResetMode) {
-      try {
-        await SupabaseConfig.client.auth.updateUser(
-          UserAttributes(password: _newPassCtrl.text),
-        );
-      } catch (_) {}
-    } else {
-      // Check if existing profile or enforce 1-account-per-device for new phone accounts
-      try {
-        final existing = await SupabaseConfig.client
-            .from('profiles')
-            .select('id')
-            .eq('id', uid)
-            .maybeSingle();
-        if (existing == null) {
-          final deviceBlock = await AuthSessionManager.checkDeviceRegistrationAllowed(
-            candidateUserId: uid,
-            candidateIdentifier: fullPhone,
-          );
-          if (deviceBlock != null) {
-            if (mounted) {
-              setState(() {
-                _isBusy = false;
-                _errorMsg = deviceBlock;
-              });
-            }
-            return;
-          }
-        }
-      } catch (_) {}
-    }
-
-    await Future.delayed(const Duration(milliseconds: 400));
-    widget.onSuccess(uid, fullPhone);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      decoration: const BoxDecoration(
-        color: Color(0xFF14241B),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                _isResetMode
-                    ? 'Reset Password via Phone'
-                    : (_otpSent ? 'Enter Verification Code' : 'Phone Number Login'),
-                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close, color: Colors.white54),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          if (!_otpSent) ...[
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.black38,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: _selectedCountryCode,
-                      dropdownColor: const Color(0xFF0B211A),
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                      items: const [
-                        DropdownMenuItem(value: '+880', child: Text('🇧🇩 +880')),
-                        DropdownMenuItem(value: '+91', child: Text('🇮🇳 +91')),
-                        DropdownMenuItem(value: '+92', child: Text('🇵🇰 +92')),
-                        DropdownMenuItem(value: '+1', child: Text('🇺🇸 +1')),
-                        DropdownMenuItem(value: '+966', child: Text('🇸🇦 +966')),
-                        DropdownMenuItem(value: '+971', child: Text('🇦🇪 +971')),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _selectedCountryCode = val);
-                      },
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: _phoneCtrl,
-                    keyboardType: TextInputType.phone,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                    decoration: InputDecoration(
-                      hintText: '1712345678',
-                      hintStyle: const TextStyle(color: Colors.white38),
-                      filled: true,
-                      fillColor: Colors.black38,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: _isBusy ? null : _sendOtp,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFF59E0B),
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              child: _isBusy
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(
-                      _isResetMode ? 'Send Recovery OTP' : 'Send Verification Code',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-            ),
-            TextButton(
-              onPressed: () => setState(() => _isResetMode = !_isResetMode),
-              child: Text(
-                _isResetMode ? 'Back to Normal Phone Login' : 'Forgot Password? Reset via Phone OTP',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ),
-          ] else ...[
-            Text(
-              'Code sent to $_selectedCountryCode ${_phoneCtrl.text}',
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _otpCtrl,
-              keyboardType: TextInputType.number,
-              textAlign: TextAlign.center,
-              maxLength: 6,
-              style: const TextStyle(color: Colors.white, fontSize: 22, letterSpacing: 8, fontWeight: FontWeight.bold),
-              decoration: InputDecoration(
-                hintText: '123456',
-                counterText: '',
-                hintStyle: const TextStyle(color: Colors.white24, letterSpacing: 8),
-                filled: true,
-                fillColor: Colors.black38,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              ),
-            ),
-            if (_isResetMode) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _newPassCtrl,
-                obscureText: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: InputDecoration(
-                  hintText: 'Set New Password (min 6 characters)',
-                  hintStyle: const TextStyle(color: Colors.white38),
-                  prefixIcon: const Icon(Icons.lock_reset, color: AppColors.goldCoin),
-                  filled: true,
-                  fillColor: Colors.black38,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: _isBusy ? null : _verifyOtp,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.gemEmerald,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              child: _isBusy
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(
-                      _isResetMode ? 'Reset Password & Sign In' : 'Verify & Enter App',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                TextButton(
-                  onPressed: () => setState(() => _otpSent = false),
-                  child: const Text('Change Number', style: TextStyle(color: Colors.white60, fontSize: 12)),
-                ),
-                TextButton(
-                  onPressed: _countdown == 0 ? _sendOtp : null,
-                  child: Text(
-                    _countdown > 0 ? 'Resend in ${_countdown}s' : 'Resend Code',
-                    style: TextStyle(
-                      color: _countdown == 0 ? AppColors.goldCoin : Colors.white38,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-
-          if (_errorMsg != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(_errorMsg!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
             ),
         ],
       ),
