@@ -17,7 +17,7 @@ import 'user_detail_page.dart';
 import 'wallet_transactions_page.dart';
 import '../widgets/diamond_conversion_sheet.dart';
 import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
-import '../../../auth/presentation/pages/login_page.dart';
+import 'account_security_page.dart';
 import 'task_center_page.dart';
 import 'backpack_store_page.dart';
 import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
@@ -682,17 +682,14 @@ class ProfileTabPage extends StatelessWidget {
           ),
           Divider(color: Colors.white.withOpacity(0.06), height: 1),
           _buildMenuItem(
-            icon: Icons.logout_rounded,
-            iconColor: Colors.redAccent,
-            title: 'Sign Out (Switch Account)',
-            onTap: () async {
-              context.read<ProfileBloc>().add(SignOutEvent());
-              if (context.mounted) {
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const LoginPage()),
-                  (route) => false,
-                );
-              }
+            icon: Icons.security_rounded,
+            iconColor: Colors.white70,
+            title: 'Account & Security',
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AccountSecurityPage()),
+              );
             },
           ),
         ],

@@ -445,6 +445,24 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     required String authMethod,
   }) async {
     try {
+      // Enforce strictly 1 account per device (blocks switching to or creating a different account)
+      final blockReason = await AuthSessionManager.checkDeviceRegistrationAllowed(
+        candidateUserId: userId,
+        candidateIdentifier: email,
+      );
+      if (blockReason != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('⛔ $blockReason'),
+              backgroundColor: Colors.redAccent,
+              duration: const Duration(seconds: 5),
+            ),
+          );
+        }
+        return false;
+      }
+
       final existing = await SupabaseConfig.client
           .from('profiles')
           .select()
@@ -453,23 +471,6 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
 
       if (existing == null) {
         _isNewRegistration = true;
-        // Enforce strictly 1 new account per device
-        final blockReason = await AuthSessionManager.checkDeviceRegistrationAllowed(
-          candidateUserId: userId,
-          candidateIdentifier: email,
-        );
-        if (blockReason != null) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('⛔ $blockReason'),
-                backgroundColor: Colors.redAccent,
-                duration: const Duration(seconds: 5),
-              ),
-            );
-          }
-          return false;
-        }
 
         // Lifetime 1-time 2,000 coins signup bonus
         final claimed = await AuthSessionManager.claimOneTimeSignupBonus(userId);
@@ -547,6 +548,11 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
           'avatar_url': avatarUrl.isNotEmpty ? avatarUrl : (existing['avatar_url'] ?? ''),
           'is_online': true,
         }).eq('id', userId);
+        await AuthSessionManager.markDeviceRegistered(
+          userId: userId,
+          authMethod: authMethod,
+          hint: email,
+        );
       }
       return true;
     } catch (e) {
