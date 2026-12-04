@@ -11,9 +11,7 @@ import {
   MessageCircle,
   Pin,
   Search,
-  Video,
   Image as ImageIcon,
-  CheckCircle,
   AlertTriangle,
   Play,
   Film,
@@ -25,11 +23,11 @@ import {
 const mockMoments: MomentRecord[] = [
   {
     id: 'moment_1',
-    user_id: 'user_1001',
-    user_name: 'Tania Ahmed',
-    user_avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+    author_id: 'user_1001',
+    author_name: 'Tania Ahmed',
+    author_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
     content: 'Had an awesome voice party session today with my fans! Thanks for the Ferrari supercar gifts 🏎️💖 #party #live',
-    media_urls: ['https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=800'],
+    media_urls: ['https://pub-24addd4f2203427489399f391ba11669.r2.dev/banners/live_party_music_night.jpg'],
     likes_count: 1420,
     comments_count: 88,
     category: 'Video',
@@ -37,11 +35,11 @@ const mockMoments: MomentRecord[] = [
   },
   {
     id: 'moment_2',
-    user_id: 'user_1002',
-    user_name: 'Killer Prince',
-    user_avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+    author_id: 'user_1002',
+    author_name: 'Killer Prince',
+    author_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg',
     content: 'Ready for the PK Battle tonight! Join room #2 at 9 PM sharp! 🔥🏆 #gemgala #pk',
-    media_urls: ['https://images.unsplash.com/photo-1511512578047-dfb367046420?w=800'],
+    media_urls: ['https://pub-24addd4f2203427489399f391ba11669.r2.dev/banners/pk_battle_arena_stage.jpg'],
     likes_count: 3890,
     comments_count: 164,
     category: 'Video',
@@ -49,11 +47,11 @@ const mockMoments: MomentRecord[] = [
   },
   {
     id: 'moment_3',
-    user_id: 'user_1003',
-    user_name: 'Zoya Khan ✨',
-    user_avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+    author_id: 'user_1003',
+    author_name: 'Zoya Khan ✨',
+    author_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_zarina_vip.jpg',
     content: 'Enjoying the evening with my royal family in Dhaka 🌸 Photo from our garden!',
-    media_urls: ['https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800'],
+    media_urls: ['https://pub-24addd4f2203427489399f391ba11669.r2.dev/banners/lucky_wheel_carnival.jpg'],
     likes_count: 640,
     comments_count: 42,
     category: 'Moments',
@@ -61,9 +59,9 @@ const mockMoments: MomentRecord[] = [
   },
   {
     id: 'moment_4',
-    user_id: 'user_1004',
-    user_name: 'Rohan_Spammer',
-    user_avatar: '',
+    author_id: 'user_1004',
+    author_name: 'Rohan_Spammer',
+    author_avatar: '',
     content: 'Free coins hack link click here: http://fake-coins.xyz to claim 100K coins immediately!!',
     media_urls: [],
     likes_count: 0,
@@ -78,7 +76,7 @@ const mockStories: StoryRecord[] = [
     id: 'story_yanboyy_1',
     author_id: 'user_yanboyy',
     author_name: 'yanboyy',
-    author_avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+    author_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg',
     country_flag: '🇧🇩',
     media_url: 'royal_art://lucky_wheel',
     caption: '250K coin Lucky Wheel streak! Spin with us today 🎯',
@@ -91,7 +89,7 @@ const mockStories: StoryRecord[] = [
     id: 'story_sadia_1',
     author_id: 'user_sadia',
     author_name: 'SadiaQueen',
-    author_avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+    author_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
     country_flag: '🇧🇩',
     media_url: 'royal_art://party_stage',
     caption: 'Golden Mic Acoustic Room live soon — join stage!',
@@ -104,7 +102,7 @@ const mockStories: StoryRecord[] = [
     id: 'story_arafat_1',
     author_id: 'user_arafat',
     author_name: 'Arafat_BD',
-    author_avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150',
+    author_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg',
     country_flag: '🇧🇩',
     caption: 'Good evening Dhaka! Looking for 7 Up 7 Down squadmates ☕🎲',
     bg_gradient_index: 0,
@@ -132,11 +130,11 @@ export default function MomentsPage() {
           .order('created_at', { ascending: false });
 
         if (momentsData && momentsData.length > 0) {
-          const formatted = momentsData.map((m: any) => ({
+          const formatted: MomentRecord[] = momentsData.map((m: any) => ({
             id: m.id?.toString() || '',
-            user_id: m.user_id || m.author_id || 'user_unknown',
-            user_name: m.user_name || m.author_name || 'Player',
-            user_avatar: m.user_avatar || m.author_avatar || '',
+            author_id: m.author_id || m.user_id || 'user_unknown',
+            author_name: m.author_name || m.user_name || 'Player',
+            author_avatar: m.author_avatar || m.user_avatar || '',
             content: m.content || '',
             media_urls: m.media_urls || m.image_urls || [],
             likes_count: m.likes_count ?? 0,
@@ -249,7 +247,7 @@ export default function MomentsPage() {
 
   // Filter moments
   const filteredMoments = moments.filter((m) => {
-    const authorName = (m.user_name || 'Player').toLowerCase();
+    const authorName = (m.author_name || 'Player').toLowerCase();
     const postContent = (m.content || '').toLowerCase();
     const query = search.toLowerCase();
     const matchesSearch = postContent.includes(query) || authorName.includes(query);
@@ -499,8 +497,8 @@ export default function MomentsPage() {
           {filteredMoments.map((moment) => {
             const isPinned = pinnedIds.has(moment.id);
             const isVideoReel = moment.category === 'Video' || (moment.content || '').includes('#reels');
-            const author = moment.user_name || 'Player';
-            const avatar = moment.user_avatar || '';
+            const author = moment.author_name || 'Player';
+            const avatar = moment.author_avatar || '';
             const isRealHttpAvatar = avatar.startsWith('http') || avatar.startsWith('data:image');
             const initials = (author || 'PL').substring(0, 2).toUpperCase();
             const mediaList = moment.media_urls || [];

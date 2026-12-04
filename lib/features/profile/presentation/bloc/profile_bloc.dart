@@ -25,6 +25,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<UpdateProfileDetailsEvent>(_onUpdateProfileDetails);
     on<SignOutEvent>(_onSignOut);
     on<DeductCoinsEvent>(_onDeductCoins);
+    on<CreditGemsEvent>(_onCreditGems);
 
     // Initial dynamic fetch from Supabase
     add(LoadUserProfileEvent());
@@ -247,6 +248,13 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         createdAt: DateTime.now(),
       );
       await WalletTransactionService.recordTransaction(tx);
+      await WalletTransactionService.recordSupabaseCoinTransaction(
+        userId: state.profile.userId,
+        type: 'recharge',
+        amount: event.amount,
+        balanceAfter: newBalance,
+        description: '${event.packageTitle} (${event.gateway})',
+      );
       // Fire deduplicated Meta Conversions API Purchase event
       MetaTrackingService.trackPurchase(
         userId: state.profile.userId,
@@ -347,6 +355,13 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           createdAt: DateTime.now(),
         );
         await WalletTransactionService.recordTransaction(tx);
+        await WalletTransactionService.recordSupabaseCoinTransaction(
+          userId: state.profile.userId,
+          type: 'conversion',
+          amount: event.coins,
+          balanceAfter: newCoins,
+          description: 'Converted ${event.gems.toInt()} Diamonds to Coins',
+        );
         add(LoadTransactionsEvent());
       } catch (e) {
         debugPrint('[ProfileBloc] Conversion error: $e');
@@ -379,6 +394,13 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         createdAt: DateTime.now(),
       );
       await WalletTransactionService.recordTransaction(tx);
+      await WalletTransactionService.recordSupabaseCoinTransaction(
+        userId: state.profile.userId,
+        type: 'daily_reward',
+        amount: event.rewardCoins,
+        balanceAfter: newCoins,
+        description: 'Day ${event.dayNumber} Reward',
+      );
       add(LoadTransactionsEvent());
     } catch (e) {
       debugPrint('[ProfileBloc] Daily reward error: $e');
@@ -504,6 +526,41 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         callerBalanceAfter: newCoins,
         description: event.description,
         referenceId: event.referenceId,
+      );
+      add(LoadTransactionsEvent());
+    }
+  }
+
+  Future<void> _onCreditGems(
+    CreditGemsEvent event,
+    Emitter<ProfileState> emit,
+  ) async {
+    if (event.amount <= 0) return;
+    final newGems = state.profile.gemBalance + event.amount;
+    emit(state.copyWith(profile: _cloneProfileWith(gemBalance: newGems)));
+
+    final uid = state.profile.userId;
+    if (uid.isNotEmpty) {
+      try {
+        await SupabaseConfig.client
+            .from('profiles')
+            .update({'gem_balance': newGems})
+            .eq('id', uid);
+      } catch (e) {
+        debugPrint('[ProfileBloc] Credit gems Supabase error: $e');
+      }
+      await WalletTransactionService.recordTransaction(
+        WalletTransaction(
+          id: 'GEM-${DateTime.now().millisecondsSinceEpoch}',
+          userId: uid,
+          type: 'daily_reward',
+          title: event.description,
+          amount: event.amount,
+          currency: 'gem',
+          status: 'Completed',
+          gateway: 'Task Chest Reward',
+          createdAt: DateTime.now(),
+        ),
       );
       add(LoadTransactionsEvent());
     }

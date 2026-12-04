@@ -10,8 +10,23 @@ import 'chat_state.dart';
 
 class ChatBloc extends Bloc<ChatEvent, ChatState> {
   static const double messageCoinCost = 10.0;
+  static const Set<String> _internalSystemTypes = {
+    'device_registration',
+    'signup_bonus',
+    'admin_revenue',
+    'rewarded_ad_config',
+    'games_control_config',
+    'meta_tracking_config',
+    'economy_config',
+    'app_settings',
+    'mall_catalog_config',
+    'fraud_alert',
+    'audit_probe',
+  };
+
   RealtimeChannel? _dmChannel;
   RealtimeChannel? _sysChannel;
+  String? _subscribedUserId;
 
   ChatBloc() : super(_createInitialState()) {
     on<LoadChatsEvent>(_onLoadChats);
@@ -37,6 +52,11 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
   void _subscribeToRealtime() {
     final currentUserId = AuthSessionManager.currentUserId;
     if (currentUserId == null || currentUserId.isEmpty) return;
+    if (_subscribedUserId == currentUserId && _dmChannel != null) return;
+
+    _dmChannel?.unsubscribe();
+    _sysChannel?.unsubscribe();
+    _subscribedUserId = currentUserId;
 
     try {
       _dmChannel = SupabaseConfig.client
@@ -70,8 +90,11 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
   Future<void> _onLoadChats(LoadChatsEvent event, Emitter<ChatState> emit) async {
     try {
       final currentUserId = AuthSessionManager.currentUserId ?? '';
+      if (currentUserId.isNotEmpty) {
+        _subscribeToRealtime();
+      }
 
-      // 1. Fetch live system messages from Supabase
+      // 1. Fetch live user-facing system messages from Supabase (exclude internal JSON logs/configs)
       List<MessageBubble> sysBubbles = [];
       String lastSysContent = 'Welcome to Royal Chat Live!';
       int sysUnreadCount = 0;
@@ -80,10 +103,16 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
         final sysRes = await SupabaseConfig.client
             .from('system_messages')
             .select()
-            .order('created_at', ascending: false);
+            .order('created_at', ascending: false)
+            .limit(40);
 
-        if (sysRes.isNotEmpty) {
-          sysBubbles = (sysRes as List).map((row) {
+        final visibleRows = (sysRes as List).where((row) {
+          final t = row['type']?.toString() ?? 'announcement';
+          return !_internalSystemTypes.contains(t);
+        }).toList();
+
+        if (visibleRows.isNotEmpty) {
+          sysBubbles = visibleRows.map((row) {
             final isRead = row['is_read'] as bool? ?? false;
             if (!isRead) sysUnreadCount++;
             return MessageBubble(
@@ -120,7 +149,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
             final sId = row['sender_id']?.toString() ?? '';
             final rId = row['receiver_id']?.toString() ?? '';
             final otherUserId = sId == currentUserId ? rId : sId;
-            final chatId = 'user_$otherUserId';
+            final chatId = 'dm_$otherUserId';
 
             final isMe = sId == currentUserId;
             final bubble = MessageBubble(
@@ -162,7 +191,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
 
           final name = p['nickname']?.toString() ?? 'Royal Friend';
           final avatar = p['avatar_url']?.toString() ?? '';
-          final chatId = 'user_$pid';
+          final chatId = 'dm_$pid';
 
           final conversation = dynamicMessages[chatId] ?? [];
           final lastMsg = conversation.isNotEmpty ? conversation.last : null;
@@ -195,11 +224,15 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     }
   }
 
+  String _extractTargetUserId(String chatId) {
+    if (chatId.startsWith('dm_')) return chatId.substring(3);
+    if (chatId.startsWith('user_user_')) return chatId.substring(5);
+    return chatId;
+  }
+
   Future<void> _onSendDirectMessage(SendDirectMessageEvent event, Emitter<ChatState> emit) async {
     final currentUserId = AuthSessionManager.currentUserId ?? 'guest';
-    final targetUserId = event.chatId.startsWith('user_')
-        ? event.chatId.replaceFirst('user_', '')
-        : event.chatId;
+    final targetUserId = _extractTargetUserId(event.chatId);
 
     final currentList = state.messagesMap[event.chatId] ?? [];
     final newMessage = MessageBubble(
@@ -243,7 +276,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     }
   }
 
-  void _onMarkChatAsRead(MarkChatAsReadEvent event, Emitter<ChatState> emit) {
+  Future<void> _onMarkChatAsRead(MarkChatAsReadEvent event, Emitter<ChatState> emit) async {
     final updatedChats = state.chats.map((c) {
       if (c.id == event.chatId) {
         return ChatItem(
@@ -260,5 +293,27 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     }).toList();
 
     emit(state.copyWith(chats: updatedChats));
+
+    final currentUserId = AuthSessionManager.currentUserId ?? '';
+    if (currentUserId.isEmpty) return;
+
+    try {
+      if (event.chatId == 'system_msg') {
+        await SupabaseConfig.client
+            .from('system_messages')
+            .update({'is_read': true})
+            .eq('is_read', false);
+      } else {
+        final targetUserId = _extractTargetUserId(event.chatId);
+        await SupabaseConfig.client
+            .from('direct_messages')
+            .update({'is_read': true})
+            .eq('sender_id', targetUserId)
+            .eq('receiver_id', currentUserId)
+            .eq('is_read', false);
+      }
+    } catch (e) {
+      debugPrint('[ChatBloc] Mark read Supabase error: $e');
+    }
   }
 }

@@ -57,6 +57,7 @@ class PartyBloc extends Bloc<PartyEvent, PartyState> {
       final newRoom = await repository.createRoom(
         title: event.title,
         category: event.category,
+        roomId: event.roomId,
       );
       final updatedList = [newRoom, ...state.allRooms];
       emit(state.copyWith(

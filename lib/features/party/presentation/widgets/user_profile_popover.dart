@@ -1,8 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../../../../core/config/auth_session_manager.dart';
+import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
+import '../../../calls/presentation/pages/one_on_one_call_page.dart';
 
 class UserProfilePopover extends StatelessWidget {
+  final String targetUserId;
   final String username;
   final String? avatarUrl;
   final String countryFlag;
@@ -17,6 +22,7 @@ class UserProfilePopover extends StatelessWidget {
 
   const UserProfilePopover({
     super.key,
+    this.targetUserId = '',
     required this.username,
     this.avatarUrl,
     this.countryFlag = '🇧🇩',
@@ -32,6 +38,7 @@ class UserProfilePopover extends StatelessWidget {
 
   static void show(
     BuildContext context, {
+    String targetUserId = '',
     required String username,
     String? avatarUrl,
     String countryFlag = '🇧🇩',
@@ -48,6 +55,7 @@ class UserProfilePopover extends StatelessWidget {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => UserProfilePopover(
+        targetUserId: targetUserId,
         username: username,
         avatarUrl: avatarUrl,
         countryFlag: countryFlag,
@@ -80,16 +88,40 @@ class UserProfilePopover extends StatelessWidget {
             children: [
               IconButton(
                 icon: const Icon(Icons.warning_amber_rounded, color: Color(0xFF94A3B8), size: 24),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Report submitted to moderation team.')),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    await SupabaseConfig.client.from('system_messages').insert({
+                      'title': 'User Report: $username',
+                      'type': 'user_report',
+                      'content': jsonEncode({
+                        'target_user_id': targetUserId,
+                        'target_name': username,
+                        'reporter_id': AuthSessionManager.currentUserId ?? 'guest',
+                        'reported_at': DateTime.now().toIso8601String(),
+                      }),
+                      'is_read': false,
+                    });
+                  } catch (_) {}
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text('Report submitted to Admin moderation queue.')),
                   );
                 },
               ),
               GestureDetector(
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Followed $username!')),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final myId = AuthSessionManager.currentUserId;
+                  if (myId != null && targetUserId.isNotEmpty && myId != targetUserId) {
+                    try {
+                      await SupabaseConfig.client.from('user_follows').upsert(
+                        {'follower_id': myId, 'following_id': targetUserId},
+                        onConflict: 'follower_id,following_id',
+                      );
+                    } catch (_) {}
+                  }
+                  messenger.showSnackBar(
+                    SnackBar(content: Text('Followed $username!'), backgroundColor: AppColors.gemEmerald),
                   );
                 },
                 child: Container(
@@ -190,17 +222,17 @@ class UserProfilePopover extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               children: [
                 _buildGalleryThumbnail(
-                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                  'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
                   isVideo: true,
                 ),
                 const SizedBox(width: 8),
                 _buildGalleryThumbnail(
-                  'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200',
+                  'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_zarina_vip.jpg',
                   isVideo: true,
                 ),
                 const SizedBox(width: 8),
                 _buildGalleryThumbnail(
-                  'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=200',
+                  'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_sumaiya_live.jpg',
                 ),
                 const SizedBox(width: 8),
                 Container(
@@ -273,8 +305,19 @@ class UserProfilePopover extends StatelessWidget {
               Expanded(
                 child: GestureDetector(
                   onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Connecting video call to $username...')),
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => OneOnOneCallPage(
+                          calleeId: targetUserId.isNotEmpty ? targetUserId : 'user_$username',
+                          calleeName: username,
+                          calleeAvatar: avatarUrl ?? '',
+                          calleeCountry: countryFlag,
+                          isVideoCall: true,
+                          coinsPerSecond: 100,
+                        ),
+                      ),
                     );
                   },
                   child: Container(

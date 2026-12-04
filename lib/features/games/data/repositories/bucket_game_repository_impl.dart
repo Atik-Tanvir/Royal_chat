@@ -68,6 +68,31 @@ class BucketGameRepositoryImpl implements BucketGameRepository {
         createdAt: DateTime.now(),
       );
       await WalletTransactionService.recordTransaction(tx);
+      await SupabaseConfig.client.from('game_bets').insert({
+        'user_id': userId,
+        'game_id': gateway.toLowerCase().contains('color')
+            ? 'game_color_3'
+            : (gateway.toLowerCase().contains('7') ? 'game_7up_7down' : 'game_bucket_8'),
+        'user_name': AuthSessionManager.currentUserName ?? 'Player',
+        'bet_choice': title,
+        'bet_amount': winCoins,
+        'win_amount': winCoins,
+        'is_winner': true,
+        'is_settled': true,
+      });
+      final latestProfile = await SupabaseConfig.client
+          .from('profiles')
+          .select('coin_balance')
+          .eq('id', userId)
+          .maybeSingle();
+      final balAfter = (latestProfile?['coin_balance'] as num?)?.toDouble() ?? winCoins.toDouble();
+      await WalletTransactionService.recordSupabaseCoinTransaction(
+        userId: userId,
+        type: 'game_win',
+        amount: winCoins.toDouble(),
+        balanceAfter: balAfter,
+        description: title,
+      );
     } catch (e) {
       debugPrint('[BucketGameRepo] recordGameWinTransaction error: $e');
     }
@@ -157,6 +182,33 @@ class BucketGameRepositoryImpl implements BucketGameRepository {
     final json = await _fetchFirstAvailableJson('/api/games-config');
     if (json is Map<String, dynamic>) {
       return GamesControlConfig.fromJson(json);
+    }
+
+    try {
+      final tableRows = await SupabaseConfig.client.from('game_configs').select();
+      if ((tableRows as List).isNotEmpty) {
+        final gamesList = tableRows.map((row) {
+          final r = Map<String, dynamic>.from(row);
+          return {
+            'id': r['id'],
+            'name': r['name'],
+            'description': r['description'],
+            'enabled': r['is_active'] ?? true,
+            'minBet': r['min_bet'] ?? 100,
+            'maxBet': r['max_bet'] ?? 10000,
+            'rtpPercent': r['rtp'] ?? 94,
+            'roundSeconds': r['round_seconds'] ?? 35,
+            'betLockSeconds': r['bet_lock_seconds'] ?? 30,
+            'multipliers': r['multipliers'] ?? const {},
+          };
+        }).toList();
+        return GamesControlConfig.fromJson({
+          'emergencyLockdown': false,
+          'games': gamesList,
+        });
+      }
+    } catch (e) {
+      debugPrint('[BucketGameRepo] Supabase game_configs query note: $e');
     }
 
     try {

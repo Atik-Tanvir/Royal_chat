@@ -216,8 +216,25 @@ export default function GamesControlPage() {
       try {
         await supabase.from('system_messages').insert({
           title: 'games_control_config',
-          body: JSON.stringify({ emergencyLockdown: nextLockdown, games: nextGames }),
+          type: 'games_control_config',
+          content: JSON.stringify({ emergencyLockdown: nextLockdown, games: nextGames }),
+          is_read: true,
         });
+        for (const g of nextGames) {
+          await supabase.from('game_configs').upsert({
+            id: g.id,
+            name: g.name,
+            description: g.description,
+            is_active: g.isActive && !nextLockdown,
+            min_bet: g.minBet,
+            max_bet: g.maxBet,
+            rtp: g.rtp,
+            round_seconds: g.roundSeconds,
+            bet_lock_seconds: g.betLockSeconds,
+            multipliers: g.multipliers,
+            updated_at: new Date().toISOString(),
+          });
+        }
       } catch {
         // Offline / local mode fallback already succeeded via /api/games-config
       }

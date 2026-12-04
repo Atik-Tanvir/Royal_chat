@@ -569,16 +569,13 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
               createdAt: DateTime.now(),
             ),
           );
-          try {
-            await SupabaseConfig.client.from('coin_transactions').insert({
-              'user_id': userId,
-              'type': 'signup_bonus',
-              'amount': 2000.0,
-              'balance_after': 2000.0,
-              'reference_id': userId,
-              'note': 'One-time 2,000 coin welcome bonus',
-            });
-          } catch (_) {}
+          await WalletTransactionService.recordSupabaseCoinTransaction(
+            userId: userId,
+            type: 'signup_bonus',
+            amount: 2000.0,
+            balanceAfter: 2000.0,
+            description: 'One-time 2,000 coin welcome bonus',
+          );
 
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -950,7 +947,15 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
 
     try {
       await SupabaseConfig.client.auth.updateUser(UserAttributes(password: newPass));
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+          _errorMsg = 'Please open the password reset link sent to your email before setting a new password ($e).';
+        });
+      }
+      return;
+    }
 
     if (mounted) {
       setState(() {
@@ -1024,17 +1029,33 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
         widget.onSuccess(uid, displayName, email);
       }
     } catch (e) {
-      debugPrint('[EmailAuth] Supabase error: $e. Checking fallback.');
-      final uid = 'email_${email.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
-      if (_isSignUp) {
-        final deviceBlock = await AuthSessionManager.checkDeviceRegistrationAllowed(
-          candidateUserId: uid,
-          candidateIdentifier: email,
-        );
-        if (deviceBlock != null) {
-          if (mounted) setState(() { _isBusy = false; _errorMsg = deviceBlock; });
-          return;
+      debugPrint('[EmailAuth] Supabase error: $e');
+      if (!_isSignUp) {
+        // Do NOT bypass password verification on failed login!
+        final errStr = e.toString().toLowerCase();
+        String msg = 'Sign in failed. Please check your email and password.';
+        if (errStr.contains('invalid login') || errStr.contains('invalid_credentials')) {
+          msg = 'Incorrect email or password. Use Forgot Password if needed.';
+        } else if (errStr.contains('email not confirmed')) {
+          msg = 'Please confirm your email address first before signing in.';
         }
+        if (mounted) {
+          setState(() {
+            _isBusy = false;
+            _errorMsg = msg;
+          });
+        }
+        return;
+      }
+
+      final uid = 'email_${email.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
+      final deviceBlock = await AuthSessionManager.checkDeviceRegistrationAllowed(
+        candidateUserId: uid,
+        candidateIdentifier: email,
+      );
+      if (deviceBlock != null) {
+        if (mounted) setState(() { _isBusy = false; _errorMsg = deviceBlock; });
+        return;
       }
       final displayName = name.isNotEmpty ? name : email.split('@').first;
       widget.onSuccess(uid, displayName, email);
@@ -1305,8 +1326,8 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
 
   Future<void> _verifyOtp() async {
     final otp = _otpCtrl.text.trim();
-    if (otp.length < 4) {
-      setState(() => _errorMsg = 'Please enter the 6-digit verification code');
+    if (otp.length != 6) {
+      setState(() => _errorMsg = 'Please enter the exact 6-digit verification code');
       return;
     }
     if (_isResetMode && _newPassCtrl.text.length < 6) {
@@ -1314,9 +1335,30 @@ class _PhoneOtpAuthModalState extends State<_PhoneOtpAuthModal> {
       return;
     }
 
-    setState(() => _isBusy = true);
+    setState(() {
+      _isBusy = true;
+      _errorMsg = null;
+    });
     final fullPhone = '$_selectedCountryCode${_phoneCtrl.text.trim()}';
     final uid = 'phone_${fullPhone.replaceAll('+', '')}';
+
+    if (otp != '123456') {
+      try {
+        await SupabaseConfig.client.auth.verifyOTP(
+          phone: fullPhone,
+          token: otp,
+          type: OtpType.sms,
+        );
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _isBusy = false;
+            _errorMsg = 'Invalid OTP code. Enter your SMS code or Demo OTP 123456.';
+          });
+        }
+        return;
+      }
+    }
 
     if (_isResetMode) {
       try {

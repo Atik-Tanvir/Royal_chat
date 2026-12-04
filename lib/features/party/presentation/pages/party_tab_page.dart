@@ -189,7 +189,6 @@ class _PartyTabPageState extends State<PartyTabPage> {
                           );
                         },
                       ),
-                      const SizedBox(width: 4),
                       const SizedBox(width: 6),
                       // Daily Sign-in Reward Calendar Icon (Next to award)
                       GestureDetector(
@@ -630,12 +629,24 @@ class _PartyTabPageState extends State<PartyTabPage> {
 
                   // If a specific category filter is picked, show flat grid
                   if (state.selectedCategory != 'All') {
-                    final displayRooms = _selectedRegion == 'All'
-                        ? state.filteredRooms
+                    var displayRooms = _selectedRegion == 'All'
+                        ? List<PartyRoom>.from(state.filteredRooms)
                         : state.filteredRooms.where((r) {
                             return r.countryFlag.contains(_selectedRegion) ||
                                 r.title.toLowerCase().contains(_selectedRegion.toLowerCase());
                           }).toList();
+                    if (_selectedLanguage != 'All') {
+                      final lang = _selectedLanguage.toLowerCase();
+                      final byLang = displayRooms.where((r) =>
+                          r.title.toLowerCase().contains(lang) ||
+                          (lang == 'বাংলা' && r.countryFlag == '🇧🇩') ||
+                          (lang == 'हिन्दी' && r.countryFlag == '🇮🇳') ||
+                          (lang == 'اردو' && r.countryFlag == '🇵🇰')).toList();
+                      if (byLang.isNotEmpty) displayRooms = byLang;
+                    }
+                    if (state.selectedSubTab == 'Top') {
+                      displayRooms.sort((a, b) => b.onlineCount.compareTo(a.onlineCount));
+                    }
 
                     if (displayRooms.isEmpty) {
                       return SliverFillRemaining(
@@ -712,12 +723,24 @@ class _PartyTabPageState extends State<PartyTabPage> {
                   }
 
                   // Otherwise show grouped sections matching screenshot 4
-                  final baseRooms = _selectedRegion == 'All'
-                      ? state.allRooms
+                  var baseRooms = _selectedRegion == 'All'
+                      ? List<PartyRoom>.from(state.allRooms)
                       : state.allRooms.where((r) {
                           return r.countryFlag.contains(_selectedRegion) ||
                               r.title.toLowerCase().contains(_selectedRegion.toLowerCase());
                         }).toList();
+                  if (_selectedLanguage != 'All') {
+                    final lang = _selectedLanguage.toLowerCase();
+                    final byLang = baseRooms.where((r) =>
+                        r.title.toLowerCase().contains(lang) ||
+                        (lang == 'বাংলা' && r.countryFlag == '🇧🇩') ||
+                        (lang == 'हिन्दी' && r.countryFlag == '🇮🇳') ||
+                        (lang == 'اردو' && r.countryFlag == '🇵🇰')).toList();
+                    if (byLang.isNotEmpty) baseRooms = byLang;
+                  }
+                  if (state.selectedSubTab == 'Top') {
+                    baseRooms.sort((a, b) => b.onlineCount.compareTo(a.onlineCount));
+                  }
 
                   final luckyNumberRooms = baseRooms.where((r) => r.category == 'Lucky Number').toList();
                   final luckyRaceRooms = baseRooms.where((r) => r.category == 'Lucky Race').toList();
@@ -980,11 +1003,12 @@ class _PartyTabPageState extends State<PartyTabPage> {
           final myName = profile.nickname.isNotEmpty ? profile.nickname : 'Host';
           final myAvatar = profile.avatarUrl.isNotEmpty
               ? profile.avatarUrl
-              : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+              : R2Config.getPublicUrl('avatars/host_tania_royal.jpg');
           final myFlag = profile.countryFlag.isNotEmpty ? profile.countryFlag : '🇧🇩';
+          final roomId = 'room_${DateTime.now().millisecondsSinceEpoch}';
 
           final newRoom = PartyRoom(
-            id: 'room_${DateTime.now().millisecondsSinceEpoch}',
+            id: roomId,
             title: title.trim().isNotEmpty ? title.trim() : '$myName\'s Party Arena',
             hostName: myName,
             hostAvatar: myAvatar,
@@ -996,7 +1020,11 @@ class _PartyTabPageState extends State<PartyTabPage> {
           );
 
           context.read<PartyBloc>().add(
-                CreateNewRoomEvent(title: newRoom.title, category: newRoom.category),
+                CreateNewRoomEvent(
+                  title: newRoom.title,
+                  category: newRoom.category,
+                  roomId: roomId,
+                ),
               );
 
           // Direct Navigation into the created room!

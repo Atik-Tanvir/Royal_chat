@@ -316,7 +316,7 @@ class PartyRepositoryImpl implements PartyRepository {
 
           final hostAvatar = (row['host_avatar'] as String?)?.isNotEmpty == true
               ? row['host_avatar'] as String
-              : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+              : 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg';
 
           return PartyRoom(
             id: row['id'] as String,
@@ -358,7 +358,7 @@ class PartyRepositoryImpl implements PartyRepository {
   }
 
   @override
-  Future<PartyRoom> createRoom({required String title, required String category}) async {
+  Future<PartyRoom> createRoom({required String title, required String category, String? roomId}) async {
     final currentUserId = AuthSessionManager.currentUserId;
     String hostName = 'Host';
     String hostAvatar = '${R2Config.publicDevUrl}/avatars/host_tania_royal.jpg';
@@ -388,7 +388,9 @@ class PartyRepositoryImpl implements PartyRepository {
       }
     }
 
-    final newId = 'room_${DateTime.now().millisecondsSinceEpoch}';
+    final newId = (roomId != null && roomId.isNotEmpty)
+        ? roomId
+        : 'room_${DateTime.now().millisecondsSinceEpoch}';
     final newRoom = PartyRoom(
       id: newId,
       title: title,

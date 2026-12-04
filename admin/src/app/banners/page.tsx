@@ -11,7 +11,6 @@ import {
   PlusCircle,
   Trash2,
   Edit2,
-  Sparkles,
 } from 'lucide-react';
 
 interface PromotionBanner {
@@ -122,12 +121,12 @@ export default function BannersPage() {
     setIsModalOpen(true);
   }
 
-  function handleSaveBanner(e: React.FormEvent) {
+  async function handleSaveBanner(e: React.FormEvent) {
     e.preventDefault();
     if (!bannerForm.title || !bannerForm.imageUrl) return;
 
+    const actionUrl = bannerForm.actionUrl || 'app://home';
     if (editingBannerId) {
-      // Update existing banner
       setBanners((prev) =>
         prev.map((b) =>
           b.id === editingBannerId
@@ -137,24 +136,52 @@ export default function BannersPage() {
                 subtitle: bannerForm.subtitle,
                 imageUrl: bannerForm.imageUrl,
                 targetTab: bannerForm.targetTab,
-                actionUrl: bannerForm.actionUrl || 'app://home',
+                actionUrl,
               }
             : b
         )
       );
+      try {
+        await supabase
+          .from('banners')
+          .update({
+            title: bannerForm.title,
+            subtitle: bannerForm.subtitle,
+            image_url: bannerForm.imageUrl,
+            target_tab: bannerForm.targetTab,
+            action_url: actionUrl,
+          })
+          .eq('id', editingBannerId);
+      } catch (err) {
+        console.error('Banner update error:', err);
+      }
     } else {
-      // Create new banner
+      const nextOrder = banners.length + 1;
       const newBanner: PromotionBanner = {
         id: `banner_${Date.now()}`,
         title: bannerForm.title,
         subtitle: bannerForm.subtitle,
         imageUrl: bannerForm.imageUrl,
         targetTab: bannerForm.targetTab,
-        actionUrl: bannerForm.actionUrl || 'app://home',
+        actionUrl,
         isActive: true,
-        order: banners.length + 1,
+        order: nextOrder,
       };
       setBanners([...banners, newBanner]);
+      try {
+        await supabase.from('banners').insert({
+          id: newBanner.id,
+          title: newBanner.title,
+          subtitle: newBanner.subtitle,
+          image_url: newBanner.imageUrl,
+          target_tab: newBanner.targetTab,
+          action_url: newBanner.actionUrl,
+          is_active: true,
+          sort_order: nextOrder,
+        });
+      } catch (err) {
+        console.error('Banner insert error:', err);
+      }
     }
 
     setIsModalOpen(false);
@@ -168,15 +195,25 @@ export default function BannersPage() {
     });
   }
 
-  function toggleBanner(id: string, checked: boolean) {
+  async function toggleBanner(id: string, checked: boolean) {
     setBanners((prev) =>
       prev.map((b) => (b.id === id ? { ...b, isActive: checked } : b))
     );
+    try {
+      await supabase.from('banners').update({ is_active: checked }).eq('id', id);
+    } catch (err) {
+      console.error('Banner toggle error:', err);
+    }
   }
 
-  function deleteBanner(id: string) {
+  async function deleteBanner(id: string) {
     if (!confirm('Remove banner?')) return;
     setBanners((prev) => prev.filter((b) => b.id !== id));
+    try {
+      await supabase.from('banners').delete().eq('id', id);
+    } catch (err) {
+      console.error('Banner delete error:', err);
+    }
   }
 
   return (

@@ -1,8 +1,10 @@
 import 'dart:math';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/r2_config.dart';
+import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
@@ -169,11 +171,10 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
     context.read<MomentsBloc>().add(ToggleLikePostEvent(post.id));
   }
 
-  void _toggleFollow(String authorId) {
+  void _toggleFollow(String authorId, [String authorName = 'Creator']) {
+    final nowFollow = !_followedUsers.contains(authorId);
     setState(() {
-      if (_followedUsers.contains(authorId)) {
-        _followedUsers.remove(authorId);
-      } else {
+      if (nowFollow) {
         _followedUsers.add(authorId);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -182,8 +183,16 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
             duration: Duration(seconds: 2),
           ),
         );
+      } else {
+        _followedUsers.remove(authorId);
       }
     });
+    context.read<MomentsBloc>().add(
+          ToggleFollowAuthorEvent(
+            authorId: authorId,
+            authorName: authorName,
+          ),
+        );
   }
 
   void _openCommentsSheet(MomentPost post) {
@@ -248,7 +257,7 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
                 final gift = gifts[idx];
                 final cost = gift['cost'] as int;
                 return GestureDetector(
-                  onTap: () {
+                  onTap: () async {
                     final profileBloc = context.read<ProfileBloc>();
                     final currentCoins = profileBloc.state.profile.coinBalance;
 
@@ -259,14 +268,37 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
                       return;
                     }
 
+                    Navigator.pop(modalCtx);
+
+                    // Deduct coins persistently & record 30% Admin Revenue
                     profileBloc.add(
-                      ProfileBalancesUpdatedFromRealtimeEvent(
-                        coinBalance: currentCoins - cost,
+                      DeductCoinsEvent(
+                        amount: cost.toDouble(),
+                        sourceType: 'gift_fee',
+                        description: 'Reel Gift ${gift['name']} to ${post.authorName}',
+                        referenceId: post.id,
                       ),
                     );
 
-                    Navigator.pop(modalCtx);
+                    // Credit creator with 70% charm gems in Supabase
+                    if (post.authorId.isNotEmpty) {
+                      try {
+                        final row = await SupabaseConfig.client
+                            .from('profiles')
+                            .select('gem_balance')
+                            .eq('id', post.authorId)
+                            .maybeSingle();
+                        if (row != null) {
+                          final prev = (row['gem_balance'] as num?)?.toDouble() ?? 0.0;
+                          await SupabaseConfig.client
+                              .from('profiles')
+                              .update({'gem_balance': prev + (cost * 0.7)})
+                              .eq('id', post.authorId);
+                        }
+                      } catch (_) {}
+                    }
 
+                    if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text('🎉 Sent ${gift['name']} to ${post.authorName}!'),
@@ -450,6 +482,17 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
                   icon: Icons.share_rounded,
                   label: 'Share',
                   onTap: () {
+                    Clipboard.setData(
+                      ClipboardData(
+                        text: 'Watch ${reel.authorName} on Royal Chat Live: "${reel.content}"',
+                      ),
+                    );
+                    context.read<MomentsBloc>().add(
+                          SharePostEvent(
+                            postId: reel.id,
+                            target: SharePostTarget.copyLink,
+                          ),
+                        );
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('🔗 Reel link copied to clipboard!')),
                     );

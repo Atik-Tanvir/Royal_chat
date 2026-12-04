@@ -136,3 +136,16 @@ class DeductCoinsEvent extends ProfileEvent {
   @override
   List<Object?> get props => [amount, sourceType, description, referenceId];
 }
+
+class CreditGemsEvent extends ProfileEvent {
+  final double amount;
+  final String description;
+
+  const CreditGemsEvent({
+    required this.amount,
+    required this.description,
+  });
+
+  @override
+  List<Object?> get props => [amount, description];
+}

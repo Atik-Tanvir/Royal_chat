@@ -170,6 +170,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
       );
       updatedStories = [newStory, ...state.stories];
       await _repository.saveStories(updatedStories);
+      await _repository.createStoryRemote(newStory);
     }
 
     emit(state.copyWith(
@@ -196,6 +197,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
       uiToastTick: state.uiToastTick + 1,
     ));
     await _repository.savePosts(updated);
+    await _repository.deletePostRemote(event.postId);
   }
 
   Future<void> _onToggleLikePost(
@@ -230,7 +232,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
 
     await _repository.saveLikedPostIds(updatedLikedIds);
     await _repository.savePosts(updatedPosts);
-    await _repository.toggleLikeRemote(event.postId, nextCount);
+    await _repository.toggleLikeRemote(event.postId, nextCount, isLiked: nextLiked);
   }
 
   Future<void> _onSharePost(
@@ -279,6 +281,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
           repostedFromPostId: targetPost.id,
         );
         updatedPosts.insert(0, repost);
+        await _repository.publishPostToRemote(repost);
         toast = 'Shared ${targetPost.authorName}\'s post to your feed!';
         break;
       case SharePostTarget.shareToStory:
@@ -298,6 +301,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
         );
         updatedStories = [sharedStory, ...state.stories];
         await _repository.saveStories(updatedStories);
+        await _repository.createStoryRemote(sharedStory);
         toast = 'Shared post to your Story!';
         break;
       case SharePostTarget.copyLink:
@@ -369,6 +373,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
 
     await _repository.saveCommentsForPost(event.postId, existing);
     await _repository.savePosts(updatedPosts);
+    await _repository.addCommentRemote(newComment, existing.length);
   }
 
   Future<void> _onCreateStory(
@@ -405,6 +410,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
       uiToastTick: state.uiToastTick + 1,
     ));
     await _repository.saveStories(updatedStories);
+    await _repository.createStoryRemote(story);
   }
 
   Future<void> _onMarkStoryViewed(
@@ -460,6 +466,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
       uiToastTick: state.uiToastTick + 1,
     ));
     await _repository.saveStories(updatedStories);
+    await _repository.deleteStoryRemote(event.storyId);
   }
 
   Future<void> _onToggleFollowAuthor(
@@ -506,6 +513,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
 
     await _repository.saveFollowedAuthorIds(updatedFollowed);
     await _repository.saveSocialProfiles(updatedProfiles);
+    await _repository.toggleFollowRemote(event.authorId, nowFollowing);
   }
 
   Future<void> _onUpdateMySocialProfile(

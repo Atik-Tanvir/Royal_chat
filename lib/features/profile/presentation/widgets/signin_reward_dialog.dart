@@ -56,10 +56,10 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
 
       if (lastDate.isNotEmpty && lastDate == todayStr) {
         claimed = true;
-      }
-
-      if (currentDays == 0) {
-        currentDays = 1;
+        if (currentDays == 0) currentDays = 1;
+      } else {
+        // Advance to next streak day (1 -> 2 -> ... -> 7 cycling)
+        currentDays = (days >= 7) ? 1 : (days + 1);
       }
 
       if (mounted) {

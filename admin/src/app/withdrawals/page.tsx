@@ -1,7 +1,13 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { supabase, WithdrawalRecord } from '../../shared/lib/supabase';
+import { supabase, WithdrawalRecord, ProfileRecord } from '../../shared/lib/supabase';
+import {
+  analyzeWithdrawalsFraud,
+  extractTargetNumber,
+  FraudAnalysis,
+  DeviceRegRecord,
+} from '../../shared/lib/fraudDetector';
 import { Badge } from '../../shared/components/ui/Badge';
 import { Modal } from '../../shared/components/ui/Modal';
 import { Switch } from '../../shared/components/ui/Switch';
@@ -19,8 +25,6 @@ import {
   Search,
   Check,
   AlertCircle,
-  PhoneCall,
-  UserCheck,
 } from 'lucide-react';
 
 // Mock fallback data strictly featuring supported gateways without country mentions
@@ -101,20 +105,10 @@ const mockWithdrawals: WithdrawalRecord[] = [
   },
 ];
 
-interface FraudAnalysis {
-  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
-  score: number;
-  flags: string[];
-  cleanNumber: string;
-  isDuplicate: boolean;
-  duplicateUsers: string[];
-  isUnderThreshold: boolean;
-  isInvalidFormat: boolean;
-  isVelocityAlert: boolean;
-}
-
 export default function WithdrawalsPage() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(mockWithdrawals);
+  const [profilesById, setProfilesById] = useState<Record<string, ProfileRecord>>({});
+  const [deviceRegistrations, setDeviceRegistrations] = useState<DeviceRegRecord[]>([]);
   const [filter, setFilter] = useState<'All' | 'Pending' | 'Approved' | 'Rejected'>('All');
   const [gatewayFilter, setGatewayFilter] = useState<string>('All');
   const [riskFilter, setRiskFilter] = useState<'All' | 'HighRisk' | 'LowRisk'>('All');
@@ -143,19 +137,50 @@ export default function WithdrawalsPage() {
   useEffect(() => {
     async function loadWithdrawals() {
       try {
-        const { data } = await supabase
-          .from('withdrawals')
-          .select('*')
-          .order('created_at', { ascending: false });
+        const [{ data: wdData }, { data: profData }, { data: sysData }] = await Promise.all([
+          supabase.from('withdrawals').select('*').order('created_at', { ascending: false }),
+          supabase.from('profiles').select('*'),
+          supabase
+            .from('system_messages')
+            .select('type, content, created_at')
+            .in('type', ['device_registration', 'withdrawal_gateways'])
+            .order('created_at', { ascending: false }),
+        ]);
 
-        if (data && data.length > 0) {
-          // Merge with mock so fraud rules and rich cases can be verified
-          const existingIds = new Set(data.map((d) => d.id));
-          const merged = [
-            ...(data as WithdrawalRecord[]),
-            ...mockWithdrawals.filter((m) => !existingIds.has(m.id)),
-          ];
-          setWithdrawals(merged);
+        if (wdData && wdData.length > 0) {
+          setWithdrawals(wdData as WithdrawalRecord[]);
+        }
+
+        if (profData && profData.length > 0) {
+          const map: Record<string, ProfileRecord> = {};
+          (profData as ProfileRecord[]).forEach((p) => {
+            if (p.id) map[p.id] = p;
+          });
+          setProfilesById(map);
+        }
+
+        if (sysData && sysData.length > 0) {
+          const regs: DeviceRegRecord[] = [];
+          let savedGwLoaded = false;
+          sysData.forEach((row: any) => {
+            try {
+              const parsed = JSON.parse(row.content || '{}');
+              if (row.type === 'device_registration' && parsed.device_id && parsed.user_id) {
+                regs.push({
+                  deviceId: String(parsed.device_id),
+                  userId: String(parsed.user_id),
+                  method: parsed.method,
+                  hint: parsed.hint,
+                });
+              } else if (row.type === 'withdrawal_gateways' && !savedGwLoaded) {
+                savedGwLoaded = true;
+                setGateways((prev) => ({ ...prev, ...parsed }));
+              }
+            } catch {
+              // ignore non-json rows
+            }
+          });
+          setDeviceRegistrations(regs);
         }
       } catch {
         // Fallback to mock
@@ -163,16 +188,6 @@ export default function WithdrawalsPage() {
     }
     loadWithdrawals();
   }, []);
-
-  // Helper to extract clean phone/UPI from raw account string
-  function extractTargetNumber(rawAccount?: string, rawGateway?: string): string {
-    const text = (rawAccount || rawGateway || '').trim();
-    // Match phone or upi before [Name: ...]
-    const bracketIndex = text.indexOf('[');
-    let target = bracketIndex > 0 ? text.substring(0, bracketIndex).trim() : text;
-    target = target.replace(/^[a-zA-Z\s]+:/, '').trim();
-    return target;
-  }
 
   // Calculate local currency payout
   function getLocalPayout(gateway: string, amountUsd: number): { text: string; code: string; symbol: string; value: number } {
@@ -185,105 +200,15 @@ export default function WithdrawalsPage() {
     return { text: `৳ ${val.toLocaleString()} BDT`, code: 'BDT', symbol: '৳', value: val };
   }
 
-  // Advanced Fraud Detection Engine
-  const fraudReports = useMemo(() => {
-    const reports: Record<string, FraudAnalysis> = {};
-
-    // 1. Build map of destination phone/UPI -> user IDs
-    const destToUsers: Record<string, Set<string>> = {};
-    withdrawals.forEach((w) => {
-      const dest = extractTargetNumber(w.account_number, w.gateway).toLowerCase();
-      if (dest && dest.length >= 6) {
-        if (!destToUsers[dest]) destToUsers[dest] = new Set();
-        destToUsers[dest].add(w.user_id);
-      }
+  // Advanced Fraud Detection Engine (7 Rules: Multi-Account, Banned User, Device Farming, Gem Ledger, Threshold, Wallet Format, 24h Velocity)
+  const fraudReports = useMemo<Record<string, FraudAnalysis>>(() => {
+    return analyzeWithdrawalsFraud({
+      withdrawals,
+      profilesById,
+      deviceRegistrations,
+      minUsdThreshold: gateways.minWithdrawalUsd,
     });
-
-    // 2. Velocity map: user_id -> count in last 24 hours
-    const userVelocity: Record<string, number> = {};
-    const oneDayAgo = Date.now() - 86400000;
-    withdrawals.forEach((w) => {
-      const t = new Date(w.created_at).getTime();
-      if (t > oneDayAgo) {
-        userVelocity[w.user_id] = (userVelocity[w.user_id] || 0) + 1;
-      }
-    });
-
-    // 3. Evaluate each withdrawal
-    withdrawals.forEach((w) => {
-      const cleanDest = extractTargetNumber(w.account_number, w.gateway);
-      const flags: string[] = [];
-      let score = 0;
-
-      // Duplicate check across multiple user accounts
-      const associatedUsers = destToUsers[cleanDest.toLowerCase()]
-        ? Array.from(destToUsers[cleanDest.toLowerCase()])
-        : [];
-      const isDuplicate = associatedUsers.length > 1;
-      if (isDuplicate) {
-        score += 50;
-        flags.push(`🚨 Multi-Account Alert: Same number used by ${associatedUsers.length} accounts (${associatedUsers.join(', ')})`);
-      }
-
-      // Minimum $5 threshold check
-      const isUnderThreshold = w.amount < 5.0 || w.gems < 5000;
-      if (isUnderThreshold) {
-        score += 40;
-        flags.push(`⚠️ Under-Threshold: Requested $${w.amount} (Minimum is $5.00 USD / 5,000 gems)`);
-      }
-
-      // Format check by payment gateway
-      let isInvalidFormat = false;
-      const isMobileWallet = w.gateway.includes('bKash') || w.gateway.includes('Nagad');
-      if (isMobileWallet) {
-        const mobileRegex = /^01[3-9]\d{8}$/;
-        const pureDigits = cleanDest.replace(/\D/g, '');
-        if (!mobileRegex.test(pureDigits)) {
-          isInvalidFormat = true;
-          score += 35;
-          flags.push('❌ Invalid Mobile Number: Must be 11 digits starting with 01 (e.g. 017XXXXXXXX)');
-        }
-      } else {
-        const hasAt = cleanDest.includes('@') && cleanDest.length >= 5;
-        const pureDigits = cleanDest.replace(/\D/g, '');
-        const is10Digit = pureDigits.length === 10;
-        if (!hasAt && !is10Digit) {
-          isInvalidFormat = true;
-          score += 35;
-          flags.push('❌ Invalid UPI / Phone: Expected 10-digit phone or valid UPI ID (e.g. user@bank)');
-        }
-      }
-
-      // Velocity check
-      const velocity = userVelocity[w.user_id] || 0;
-      const isVelocityAlert = velocity >= 3;
-      if (isVelocityAlert) {
-        score += 20;
-        flags.push(`⚡ High Velocity: ${velocity} requests created in the last 24 hours`);
-      }
-
-      let riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' = 'LOW';
-      if (score >= 40 || isDuplicate || isUnderThreshold || isInvalidFormat) {
-        riskLevel = 'HIGH';
-      } else if (score >= 20 || isVelocityAlert) {
-        riskLevel = 'MEDIUM';
-      }
-
-      reports[w.id] = {
-        riskLevel,
-        score,
-        flags,
-        cleanNumber: cleanDest,
-        isDuplicate,
-        duplicateUsers: associatedUsers,
-        isUnderThreshold,
-        isInvalidFormat,
-        isVelocityAlert,
-      };
-    });
-
-    return reports;
-  }, [withdrawals]);
+  }, [withdrawals, profilesById, deviceRegistrations, gateways.minWithdrawalUsd]);
 
   // Filtering
   const filtered = useMemo(() => {
@@ -346,7 +271,17 @@ export default function WithdrawalsPage() {
     setProofNote(`${prefix}_${timePart}${rand}`);
   }
 
-  function handleSaveGateways() {
+  async function handleSaveGateways() {
+    try {
+      await supabase.from('system_messages').insert({
+        title: 'Withdrawal Gateways Updated',
+        content: JSON.stringify(gateways),
+        type: 'withdrawal_gateways',
+        is_read: true,
+      });
+    } catch (err) {
+      console.error(err);
+    }
     setIsGatewaySaved(true);
     setTimeout(() => setIsGatewaySaved(false), 2000);
   }
@@ -356,9 +291,19 @@ export default function WithdrawalsPage() {
     if (!activeTx) return;
 
     const newStatus = actionType === 'approve' ? 'Approved' : 'Rejected';
+    const wasPending = activeTx.status === 'Pending';
 
     setWithdrawals((prev) =>
-      prev.map((w) => (w.id === activeTx.id ? { ...w, status: newStatus } : w))
+      prev.map((w) =>
+        w.id === activeTx.id
+          ? {
+              ...w,
+              status: newStatus,
+              transaction_id: actionType === 'approve' ? proofNote : w.transaction_id,
+              admin_note: proofNote,
+            }
+          : w
+      )
     );
 
     try {
@@ -371,6 +316,29 @@ export default function WithdrawalsPage() {
           processed_at: new Date().toISOString(),
         })
         .eq('id', activeTx.id);
+
+      // Refund gems automatically when rejecting a Pending withdrawal
+      if (actionType === 'reject' && wasPending && activeTx.user_id && activeTx.gems > 0) {
+        const currentProfile = profilesById[activeTx.user_id];
+        if (currentProfile) {
+          const refundedBalance = (currentProfile.gem_balance || 0) + activeTx.gems;
+          await supabase
+            .from('profiles')
+            .update({ gem_balance: refundedBalance })
+            .eq('id', activeTx.user_id);
+          setProfilesById((prev) => ({
+            ...prev,
+            [activeTx.user_id]: { ...currentProfile, gem_balance: refundedBalance },
+          }));
+        }
+      }
+
+      await supabase.from('system_messages').insert({
+        title: actionType === 'approve' ? 'Payout Disbursed' : 'Withdrawal Rejected & Gems Refunded',
+        content: `[Target: ${activeTx.user_id}] Request ${activeTx.id} (${formatUSD(activeTx.amount)} via ${activeTx.gateway}) marked ${newStatus}. Note: ${proofNote}`,
+        type: 'payout_decision',
+        is_read: false,
+      });
     } catch (err) {
       console.error(err);
     }
@@ -496,7 +464,36 @@ export default function WithdrawalsPage() {
             <span>Fraud Alerts Detected</span>
           </span>
           <p className="text-2xl font-black text-rose-400 mt-1">{highRiskCount} Suspicious</p>
-          <span className="text-[11px] text-rose-400/80">Duplicate numbers / under $5 limit</span>
+          <span className="text-[11px] text-rose-400/80">Multi-account, device farm, banned & velocity checks</span>
+        </div>
+      </div>
+
+      {/* How Fraud Detection Works Guide */}
+      <div className="p-4 rounded-2xl glass-panel border border-rose-500/20 bg-rose-950/10 space-y-2">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-black text-rose-300 flex items-center gap-1.5 uppercase tracking-wider">
+            <ShieldAlert className="w-4 h-4 text-rose-400" />
+            <span>Automated Fraud Detection Rules (7 Active Checks)</span>
+          </h3>
+          <span className="text-[10px] text-slate-400">Cross-checks withdrawals × profiles × device logs</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] text-slate-300">
+          <div className="p-2 rounded-lg bg-black/30 border border-white/5">
+            <strong className="text-rose-400">1. Multi-Account Wallet (+50)</strong>
+            <p className="text-[10px] text-slate-400 mt-0.5">Flags same bKash/Nagad/UPI shared by &gt;1 user ID.</p>
+          </div>
+          <div className="p-2 rounded-lg bg-black/30 border border-white/5">
+            <strong className="text-rose-400">2. Device Farm &amp; Banned (+45/+80)</strong>
+            <p className="text-[10px] text-slate-400 mt-0.5">Matches shared <code className="text-amber-300">device_id</code> clusters &amp; banned profiles.</p>
+          </div>
+          <div className="p-2 rounded-lg bg-black/30 border border-white/5">
+            <strong className="text-amber-300">3. Gem-to-USD &amp; Format (+40/+35)</strong>
+            <p className="text-[10px] text-slate-400 mt-0.5">Verifies <code className="text-cyan-300">1,000 gems = $1</code> &amp; valid wallet regex.</p>
+          </div>
+          <div className="p-2 rounded-lg bg-black/30 border border-white/5">
+            <strong className="text-cyan-300">4. Threshold &amp; Velocity (+40/+25)</strong>
+            <p className="text-[10px] text-slate-400 mt-0.5">Blocks under-${gateways.minWithdrawalUsd} claims &amp; ≥3 payouts in 24h.</p>
+          </div>
         </div>
       </div>
 

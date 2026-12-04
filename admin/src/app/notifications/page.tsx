@@ -48,16 +48,40 @@ export default function NotificationsPage() {
   });
   const [isSent, setIsSent] = useState(false);
 
+  const INTERNAL_SYSTEM_TYPES = new Set([
+    'device_registration',
+    'signup_bonus',
+    'admin_revenue',
+    'rewarded_ad_config',
+    'games_control_config',
+    'meta_tracking_config',
+    'economy_config',
+    'app_settings',
+    'mall_catalog_config',
+    'fraud_alert',
+    'audit_probe',
+    'call_rating',
+    'user_report',
+    'ban_appeal',
+    'host_application',
+  ]);
+
   useEffect(() => {
     async function loadAnnouncements() {
       try {
         const { data } = await supabase
           .from('system_messages')
           .select('*')
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(60);
 
         if (data && data.length > 0) {
-          setMessages(data as SystemMessageRecord[]);
+          const visible = (data as SystemMessageRecord[]).filter(
+            (m) => !INTERNAL_SYSTEM_TYPES.has(m.type || '')
+          );
+          if (visible.length > 0) {
+            setMessages(visible);
+          }
         }
       } catch {
         // mock fallback
@@ -70,25 +94,39 @@ export default function NotificationsPage() {
     e.preventDefault();
     if (!newNotice.title || !newNotice.content) return;
 
+    const finalContent =
+      newNotice.target === 'user' && newNotice.targetUserId.trim()
+        ? `[Target: ${newNotice.targetUserId.trim()}] ${newNotice.content}`
+        : newNotice.content;
+
+    const tempId = `ann_${Date.now()}`;
     const created: SystemMessageRecord = {
-      id: `ann_${Date.now()}`,
+      id: tempId,
       title: newNotice.title,
-      content: newNotice.content,
+      content: finalContent,
       type: newNotice.type,
       created_at: new Date().toISOString(),
     };
 
-    setMessages([created, ...messages]);
+    setMessages((prev) => [created, ...prev]);
     setIsModalOpen(false);
     setIsSent(true);
     setTimeout(() => setIsSent(false), 2500);
 
     try {
-      await supabase.from('system_messages').insert({
-        title: created.title,
-        content: created.content,
-        type: created.type,
-      });
+      const { data: inserted } = await supabase
+        .from('system_messages')
+        .insert({
+          title: created.title,
+          content: created.content,
+          type: created.type,
+          is_read: false,
+        })
+        .select()
+        .single();
+      if (inserted?.id) {
+        setMessages((prev) => prev.map((m) => (m.id === tempId ? (inserted as SystemMessageRecord) : m)));
+      }
     } catch (err) {
       console.error(err);
     }

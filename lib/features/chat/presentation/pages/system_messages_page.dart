@@ -19,15 +19,34 @@ class _SystemMessagesPageState extends State<SystemMessagesPage> {
     _fetchSystemMessages();
   }
 
+  static const Set<String> _internalTypes = {
+    'device_registration',
+    'signup_bonus',
+    'admin_revenue',
+    'rewarded_ad_config',
+    'games_control_config',
+    'meta_tracking_config',
+    'economy_config',
+    'app_settings',
+    'mall_catalog_config',
+    'fraud_alert',
+    'audit_probe',
+  };
+
   Future<void> _fetchSystemMessages() async {
     try {
       final response = await SupabaseConfig.client
           .from('system_messages')
           .select()
-          .order('created_at', ascending: true);
-      if (response.isNotEmpty) {
+          .order('created_at', ascending: false)
+          .limit(40);
+      final filtered = List<Map<String, dynamic>>.from(response).where((m) {
+        final t = m['type']?.toString() ?? 'announcement';
+        return !_internalTypes.contains(t);
+      }).toList();
+      if (mounted) {
         setState(() {
-          _messages = List<Map<String, dynamic>>.from(response);
+          _messages = filtered;
           _isLoading = false;
         });
         return;
@@ -35,7 +54,7 @@ class _SystemMessagesPageState extends State<SystemMessagesPage> {
     } catch (e) {
       debugPrint('SystemMessages fetch error: $e');
     }
-    setState(() => _isLoading = false);
+    if (mounted) setState(() => _isLoading = false);
   }
 
   @override

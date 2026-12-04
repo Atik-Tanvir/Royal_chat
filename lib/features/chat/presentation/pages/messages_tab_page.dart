@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
+import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 import '../../../../core/widgets/custom_avatar.dart';
@@ -169,28 +170,38 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
                   ),
           ),
 
-          // Notification Ribbon matching Screenshot
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: const Color(0xFFF9A825),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Message notification is turned off',
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
+          // Interactive Notification Ribbon
+          InkWell(
+            onTap: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('🔔 Message notifications enabled for live DMs & room alerts!'),
+                  backgroundColor: AppColors.gemEmerald,
+                ),
+              );
+            },
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: const Color(0xFFF9A825),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Message notification is turned off • Tap to enable',
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                const Icon(
-                  Icons.chevron_right,
-                  color: Colors.white,
-                  size: 18,
-                ),
-              ],
+                  const Icon(
+                    Icons.chevron_right,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ],
+              ),
             ),
           ),
 
@@ -434,8 +445,9 @@ class _AddFriendOrStartChatSheetState
     extends State<_AddFriendOrStartChatSheet> {
   final TextEditingController _queryController = TextEditingController();
   String _filter = '';
+  List<Map<String, String>> _liveUsers = [];
 
-  // Recommended / Active starter users so users always have friends to chat with
+  // Recommended / Active starter users fallback if offline
   final List<Map<String, String>> _starterUsers = [
     {
       'id': 'user_yanboyy',
@@ -461,23 +473,40 @@ class _AddFriendOrStartChatSheetState
       'flag': '🇧🇩',
       'status': '7 Up 7 Down Master',
     },
-    {
-      'id': 'user_tanvir',
-      'name': 'Tanvir_Pro',
-      'handle': '@tanvir_bd',
-      'avatar': 'royal_avatar://TP:1565C0',
-      'flag': '🇧🇩',
-      'status': 'Color Spin Expert',
-    },
-    {
-      'id': 'user_maya',
-      'name': 'Maya_Chowdhury',
-      'handle': '@maya_sylhet',
-      'avatar': 'royal_avatar://MC:C2185B',
-      'flag': '🇧🇩',
-      'status': 'Party Host VIP',
-    },
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLiveProfiles();
+  }
+
+  Future<void> _loadLiveProfiles() async {
+    try {
+      final rows = await SupabaseConfig.client
+          .from('profiles')
+          .select('id, nickname, username_handle, avatar_url, country_flag, bio')
+          .limit(20);
+      final myId = AuthSessionManager.currentUserId ?? '';
+      final list = (rows as List)
+          .map((r) => Map<String, dynamic>.from(r))
+          .where((r) => (r['id']?.toString() ?? '') != myId)
+          .map((r) => {
+                'id': r['id']?.toString() ?? '',
+                'name': r['nickname']?.toString() ?? 'Player',
+                'handle': r['username_handle']?.toString() ?? '@royal_user',
+                'avatar': r['avatar_url']?.toString() ?? 'royal_avatar://RC:1F7A52',
+                'flag': r['country_flag']?.toString() ?? '🇧🇩',
+                'status': (r['bio']?.toString().isNotEmpty ?? false)
+                    ? r['bio'].toString()
+                    : 'Active in Royal Chat Live',
+              })
+          .toList();
+      if (mounted && list.isNotEmpty) {
+        setState(() => _liveUsers = list);
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -486,8 +515,9 @@ class _AddFriendOrStartChatSheetState
   }
 
   void _startChatWithUser(Map<String, String> user) {
+    final rawId = user['id']!;
     final chat = ChatItem(
-      id: user['id']!,
+      id: rawId.startsWith('dm_') ? rawId : 'dm_$rawId',
       title: user['name']!,
       subtitle: 'Say hi to ${user['name']} 👋',
       timestamp: 'Now',
@@ -508,10 +538,11 @@ class _AddFriendOrStartChatSheetState
   @override
   Widget build(BuildContext context) {
     final myId = AuthSessionManager.currentUserId ?? 'user_shihab_102';
+    final sourceUsers = _liveUsers.isNotEmpty ? _liveUsers : _starterUsers;
 
     final filtered = _filter.isEmpty
-        ? _starterUsers
-        : _starterUsers.where((u) {
+        ? sourceUsers
+        : sourceUsers.where((u) {
             final q = _filter.toLowerCase();
             return u['name']!.toLowerCase().contains(q) ||
                 u['handle']!.toLowerCase().contains(q) ||

@@ -73,7 +73,7 @@ export default function AdsManagementPage() {
     title: '',
     network: 'Google AdMob',
     description: 'Watch this short sponsored video to refill your game coins.',
-    imageUrl: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=600',
+    imageUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/games/bucket_spin_cauldron_8.jpg',
     targetUrl: 'https://admob.google.com',
     rewardCoins: 500,
     durationSeconds: 5,
@@ -114,13 +114,27 @@ export default function AdsManagementPage() {
         body: JSON.stringify(payload),
       });
 
-      // Best-effort sync to Supabase as well
+      // Sync to Supabase system_messages & live ads_config table
       try {
         await supabase.from('system_messages').insert({
           title: 'rewarded_ad_config',
           content: JSON.stringify(payload),
           type: 'rewarded_ad_config',
         });
+        for (const ad of nextAds) {
+          await supabase.from('ads_config').upsert({
+            id: ad.id,
+            title: ad.title,
+            network: ad.network,
+            description: ad.description,
+            image_url: ad.imageUrl,
+            target_url: ad.targetUrl,
+            reward_coins: ad.rewardCoins,
+            duration_seconds: ad.durationSeconds,
+            is_enabled: nextEnabled && ad.isEnabled,
+            updated_at: new Date().toISOString(),
+          });
+        }
       } catch {
         // Offline / fallback handled gracefully
       }
@@ -175,7 +189,7 @@ export default function AdsManagementPage() {
       description: newRewardedAd.description.trim(),
       imageUrl:
         newRewardedAd.imageUrl.trim() ||
-        'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=600',
+        'https://pub-24addd4f2203427489399f391ba11669.r2.dev/games/bucket_spin_cauldron_8.jpg',
       targetUrl: newRewardedAd.targetUrl.trim() || 'https://admob.google.com',
       rewardCoins: Number(newRewardedAd.rewardCoins) || 500,
       durationSeconds: Number(newRewardedAd.durationSeconds) || 5,
@@ -189,7 +203,7 @@ export default function AdsManagementPage() {
       title: '',
       network: 'Google AdMob',
       description: 'Watch this short sponsored video to refill your game coins.',
-      imageUrl: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=600',
+      imageUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/games/bucket_spin_cauldron_8.jpg',
       targetUrl: 'https://admob.google.com',
       rewardCoins: 500,
       durationSeconds: 5,
@@ -240,7 +254,7 @@ export default function AdsManagementPage() {
     {
       id: 'camp_1',
       title: 'Host Recruitment 2026',
-      imageUrl: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500',
+      imageUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/banners/lucky_wheel_carnival.jpg',
       targetUrl: 'app://host_recruitment',
       placement: 'Party Carousel',
       targetCountry: 'Bangladesh',
@@ -253,7 +267,7 @@ export default function AdsManagementPage() {
     {
       id: 'camp_2',
       title: 'VIP Championship - $10,000 Pool',
-      imageUrl: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?w=500',
+      imageUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/banners/pk_battle_arena_stage.jpg',
       targetUrl: 'app://leaderboard?tab=1',
       placement: 'Room Banner',
       targetCountry: 'Global',

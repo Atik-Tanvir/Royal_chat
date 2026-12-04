@@ -18,14 +18,10 @@ import {
   Check,
   X,
   FileText,
-  Clock,
   AlertTriangle,
   Flag,
   MicOff,
-  AlertOctagon,
   UserX,
-  MessageSquare,
-  Shield,
 } from 'lucide-react';
 
 interface BanAppeal {
@@ -49,7 +45,7 @@ const mockProfiles: ProfileRecord[] = [
   {
     id: 'user_1001',
     nickname: 'Tania Ahmed',
-    avatar_url: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+    avatar_url: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
     country: 'Bangladesh',
     country_flag: '🇧🇩',
     gender: '♀ 21',
@@ -68,7 +64,7 @@ const mockProfiles: ProfileRecord[] = [
   {
     id: 'user_1002',
     nickname: 'Killer Prince',
-    avatar_url: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+    avatar_url: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg',
     country: 'Pakistan',
     country_flag: '🇵🇰',
     gender: '♂ 24',
@@ -87,7 +83,7 @@ const mockProfiles: ProfileRecord[] = [
   {
     id: 'user_1003',
     nickname: 'Nusrat Jahan',
-    avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+    avatar_url: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_zarina_vip.jpg',
     country: 'Bangladesh',
     country_flag: '🇧🇩',
     gender: '♀ 19',
@@ -106,7 +102,7 @@ const mockProfiles: ProfileRecord[] = [
   {
     id: 'user_1004',
     nickname: 'Rohan_Spammer',
-    avatar_url: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+    avatar_url: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg',
     country: 'India',
     country_flag: '🇮🇳',
     gender: '♂ 22',
@@ -148,7 +144,7 @@ const initialAppeals: BanAppeal[] = [
     id: 'appeal_01',
     userId: 'user_1004',
     nickname: 'Rohan_Spammer',
-    avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+    avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg',
     country: 'India',
     countryFlag: '🇮🇳',
     level: 2,
@@ -234,7 +230,7 @@ const initialReports: UserReport[] = [
     reporterName: 'Killer Prince',
     reportedUserId: 'user_1006',
     reportedUserName: 'TrollUser99',
-    reportedUserAvatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+    reportedUserAvatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg',
     reportedUserFlag: '🇧🇩',
     reportedUserLevel: 3,
     category: 'Harassment',
@@ -250,6 +246,7 @@ export default function UsersPage() {
   const [users, setUsers] = useState<ProfileRecord[]>(mockProfiles);
   const [appeals, setAppeals] = useState<BanAppeal[]>(initialAppeals);
   const [reports, setReports] = useState<UserReport[]>(initialReports);
+  const [deviceFlags, setDeviceFlags] = useState<Record<string, string>>({});
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'online' | 'vip' | 'banned' | 'appeals' | 'reports'>('all');
 
@@ -271,14 +268,70 @@ export default function UsersPage() {
 
   async function fetchUsers() {
     try {
-      const { data } = await supabase
-        .from('profiles')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(50);
+      const [{ data: profileData }, { data: sysData }] = await Promise.all([
+        supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(50),
+        supabase
+          .from('system_messages')
+          .select('id, title, content, type, created_at')
+          .in('type', ['device_registration', 'user_report'])
+          .order('created_at', { ascending: false }),
+      ]);
 
-      if (data && data.length > 0) {
-        setUsers(data as ProfileRecord[]);
+      if (profileData && profileData.length > 0) {
+        setUsers(profileData as ProfileRecord[]);
+      }
+
+      if (sysData && sysData.length > 0) {
+        const devToUsers: Record<string, Set<string>> = {};
+        const liveReports: UserReport[] = [];
+
+        sysData.forEach((row: any) => {
+          try {
+            const parsed = JSON.parse(row.content || '{}');
+            if (row.type === 'device_registration' && parsed.device_id && parsed.user_id) {
+              const dev = String(parsed.device_id);
+              if (!devToUsers[dev]) devToUsers[dev] = new Set();
+              devToUsers[dev].add(String(parsed.user_id));
+            } else if (row.type === 'user_report' && parsed.reported_user_id) {
+              liveReports.push({
+                id: String(row.id),
+                reporterId: String(parsed.reporter_id || 'app_user'),
+                reporterName: String(parsed.reporter_name || 'App User'),
+                reportedUserId: String(parsed.reported_user_id),
+                reportedUserName: String(parsed.reported_user_name || 'User'),
+                reportedUserAvatar: '',
+                reportedUserFlag: '🇧🇩',
+                reportedUserLevel: 1,
+                category: parsed.category || 'Harassment',
+                incidentLocation: parsed.location || 'Party Room / Call',
+                reason: parsed.reason || row.title || 'Reported from mobile app',
+                evidence: parsed.evidence || 'Submitted in-app user report',
+                reportedAt: row.created_at ? new Date(row.created_at).toLocaleString() : 'Just now',
+                status: parsed.status || 'Pending',
+                actionNote: parsed.action_note,
+              });
+            }
+          } catch {
+            // ignore non-JSON
+          }
+        });
+
+        const flags: Record<string, string> = {};
+        Object.entries(devToUsers).forEach(([dev, uids]) => {
+          if (uids.size > 1) {
+            uids.forEach((uid) => {
+              flags[uid] = `Shared device ${dev.slice(0, 8)}… (${uids.size} accts)`;
+            });
+          }
+        });
+        setDeviceFlags(flags);
+
+        if (liveReports.length > 0) {
+          setReports((prev) => {
+            const existing = new Set(liveReports.map((r) => r.id));
+            return [...liveReports, ...prev.filter((p) => !existing.has(p.id))];
+          });
+        }
       }
     } catch {
       // Use fallback mock
@@ -340,8 +393,21 @@ export default function UsersPage() {
     try {
       if (currencyType === 'coins') {
         await supabase.from('profiles').update({ coin_balance: newCoins }).eq('id', selectedUser.id);
+        await supabase.from('coin_transactions').insert({
+          user_id: selectedUser.id,
+          type: 'admin_adjust',
+          amount: Math.round(delta),
+          balance_after: Math.round(newCoins),
+          description: reason || 'Admin balance adjustment',
+        });
       } else {
         await supabase.from('profiles').update({ gem_balance: newGems }).eq('id', selectedUser.id);
+        await supabase.from('system_messages').insert({
+          title: 'Admin Gem Adjustment',
+          content: `[Target: ${selectedUser.id}] ${delta >= 0 ? '+' : ''}${delta} Gems (${reason || 'Admin adjustment'}). New balance: ${newGems}`,
+          type: 'gem_adjust',
+          is_read: false,
+        });
       }
     } catch (err) {
       console.error(err);
@@ -384,6 +450,17 @@ export default function UsersPage() {
       }
     }
 
+    try {
+      await supabase.from('system_messages').insert({
+        title: willUnban ? 'Ban Appeal Approved' : 'Ban Appeal Rejected',
+        content: `[Target: ${selectedAppeal.userId}] Appeal ${selectedAppeal.id} ${willUnban ? 'Approved (Unbanned)' : 'Rejected'}. Note: ${decisionNote || (willUnban ? 'Unbanned with warning' : 'Violation confirmed')}`,
+        type: 'appeal_decision',
+        is_read: false,
+      });
+    } catch (err) {
+      console.error(err);
+    }
+
     setSelectedAppeal(null);
     setDecisionNote('');
   }
@@ -424,6 +501,17 @@ export default function UsersPage() {
         r.id === reportId ? { ...r, status: newStatus, actionNote } : r
       )
     );
+
+    try {
+      await supabase.from('system_messages').insert({
+        title: `Moderation Action: ${newStatus}`,
+        content: `[Target: ${report.reportedUserId}] Report ${reportId} resolved as ${newStatus}. Note: ${actionNote}`,
+        type: 'report_action',
+        is_read: false,
+      });
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   const pendingReportsCount = reports.filter((r) => r.status === 'Pending').length;
@@ -783,9 +871,17 @@ export default function UsersPage() {
                             )}
                           </div>
                           <div>
-                            <div className="flex items-center gap-1.5 font-bold text-white">
+                            <div className="flex items-center gap-1.5 font-bold text-white flex-wrap">
                               <span>{user.nickname}</span>
                               {user.is_vip && <Crown className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />}
+                              {deviceFlags[user.id] && (
+                                <span
+                                  title={deviceFlags[user.id]}
+                                  className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[9px] font-black"
+                                >
+                                  ⚠️ Multi-Device
+                                </span>
+                              )}
                             </div>
                             <span className="text-[10px] text-slate-500 font-mono">{user.id}</span>
                           </div>

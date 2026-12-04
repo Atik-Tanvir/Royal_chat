@@ -375,11 +375,13 @@ class _BackpackStorePageState extends State<BackpackStorePage>
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
-              // Deduct coins via ProfileBloc
-              final newBalance = (currentCoins - item.coinPrice).clamp(0, double.infinity).toDouble();
+              // Persist coin deduction to Supabase & Admin Revenue
               context.read<ProfileBloc>().add(
-                    ProfileBalancesUpdatedFromRealtimeEvent(
-                      coinBalance: newBalance,
+                    DeductCoinsEvent(
+                      amount: item.coinPrice.toDouble(),
+                      sourceType: 'store_purchase',
+                      description: 'Purchased ${item.name} in Mall',
+                      referenceId: item.id,
                     ),
                   );
 
@@ -555,7 +557,7 @@ class _BackpackStorePageState extends State<BackpackStorePage>
                 child: const Center(
                   child: CircleAvatar(
                     radius: 28,
-                    backgroundImage: NetworkImage('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'),
+                    backgroundImage: NetworkImage('https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg'),
                   ),
                 ),
               ),

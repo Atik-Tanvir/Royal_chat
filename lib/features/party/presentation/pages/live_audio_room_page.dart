@@ -46,6 +46,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
 
   bool _isMicMuted = true;
   bool _isFollowing = false;
+  bool _isSeatLocked = false;
   String? _activeGiftBanner;
   Timer? _giftBannerTimer;
 
@@ -193,6 +194,9 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                   _isMicMuted = isMuted;
                 }
               }
+              if (row['is_locked'] == true) {
+                _isSeatLocked = true;
+              }
             }
           }
         });
@@ -333,6 +337,27 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               if (!mounted) return;
               final enabled = payload['enabled'] as bool? ?? false;
               setState(() => _isVideoLiveMode = enabled);
+            },
+          )
+          .onBroadcast(
+            event: 'pk_score',
+            callback: (payload) {
+              if (!mounted) return;
+              final b = (payload['blue'] as num?)?.toInt();
+              final r = (payload['red'] as num?)?.toInt();
+              if (b != null && r != null) {
+                setState(() {
+                  _blueScore = b;
+                  _redScore = r;
+                });
+              }
+            },
+          )
+          .onBroadcast(
+            event: 'seat_lock',
+            callback: (payload) {
+              if (!mounted) return;
+              setState(() => _isSeatLocked = payload['locked'] as bool? ?? false);
             },
           )
           .subscribe();
@@ -729,6 +754,13 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       );
 
       if (mounted) {
+        if (_isPkBattleActive) {
+          setState(() => _blueScore += cost);
+          _roomChannel?.sendBroadcastMessage(
+            event: 'pk_score',
+            payload: {'blue': _blueScore, 'red': _redScore},
+          );
+        }
         context.read<ProfileBloc>().add(LoadUserProfileEvent());
       }
 
@@ -1844,15 +1876,30 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           ),
           // 4. Lock/Unlock Seats
           _buildHostToolItem(
-            icon: Icons.lock_outline_rounded,
-            label: '🔒 Seat Lock',
+            icon: _isSeatLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
+            label: _isSeatLocked ? '🔓 Unlock Seats' : '🔒 Seat Lock',
             color: AppColors.goldCoin,
-            onTap: () {
+            onTap: () async {
+              final nextLocked = !_isSeatLocked;
+              setState(() => _isSeatLocked = nextLocked);
+              try {
+                await SupabaseConfig.client
+                    .from('room_seats')
+                    .update({'is_locked': nextLocked})
+                    .eq('room_id', widget.room.id);
+              } catch (_) {}
+              _roomChannel?.sendBroadcastMessage(
+                event: 'seat_lock',
+                payload: {'locked': nextLocked},
+              );
+              if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('🔒 Seat Lock Active: Listeners must request Host permission to mic!'),
-                  backgroundColor: Color(0xFF0F382A),
-                  duration: Duration(seconds: 2),
+                SnackBar(
+                  content: Text(nextLocked
+                      ? '🔒 Seat Lock Active: Listeners must request Host permission to mic!'
+                      : '🔓 Seats Unlocked: Listeners can now hop onto free mic seats!'),
+                  backgroundColor: const Color(0xFF0F382A),
+                  duration: const Duration(seconds: 2),
                 ),
               );
             },
@@ -2240,8 +2287,10 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               if (isMySeat) {
                 _showMySeatOptions(index);
               } else if (isOccupied) {
+                final targetUid = seat['userId']?.toString() ?? '';
                 UserProfilePopover.show(
                   context,
+                  targetUserId: targetUid,
                   username: seat['name'] ?? 'User',
                   avatarUrl: seat['avatar'] as String?,
                   countryFlag: '🇧🇩',
@@ -2267,7 +2316,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                       MaterialPageRoute(
                         builder: (_) => ConversationPage(
                           chat: ChatItem(
-                            id: 'chat_$index',
+                            id: targetUid.isNotEmpty ? 'dm_$targetUid' : 'dm_user_sadia',
                             title: seat['name'] ?? 'User',
                             subtitle: 'Hey! Nice meeting you in ${widget.room.title}',
                             timestamp: 'Just now',
@@ -2281,7 +2330,9 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                   },
                 );
               } else {
-                if (_pendingSeatRequestIndex == index) {
+                if (_isSeatLocked && !_isHost) {
+                  _sendSeatRequest(index);
+                } else if (_pendingSeatRequestIndex == index) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('Your seat request is pending host approval ⏳'),
@@ -2596,21 +2647,56 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
   }
 }
 
-class _GiftBottomSheet extends StatelessWidget {
+class _GiftBottomSheet extends StatefulWidget {
   final Function(String name, String icon, int cost) onSendGift;
 
   const _GiftBottomSheet({required this.onSendGift});
 
   @override
+  State<_GiftBottomSheet> createState() => _GiftBottomSheetState();
+}
+
+class _GiftBottomSheetState extends State<_GiftBottomSheet> {
+  List<Map<String, dynamic>> _gifts = [
+    {'name': 'Royal Rose', 'cost': 10, 'icon': '🌹'},
+    {'name': 'Emerald Gem', 'cost': 50, 'icon': '💎'},
+    {'name': 'Imperial Crown', 'cost': 200, 'icon': '👑'},
+    {'name': 'Golden Lion', 'cost': 500, 'icon': '🦁'},
+    {'name': 'Royal Supercar', 'cost': 2000, 'icon': '🏎️'},
+    {'name': 'Diamond Castle', 'cost': 5000, 'icon': '🏰'},
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLiveGifts();
+  }
+
+  Future<void> _loadLiveGifts() async {
+    try {
+      final rows = await SupabaseConfig.client
+          .from('gifts')
+          .select('name, icon, price_coins')
+          .eq('is_active', true)
+          .order('price_coins', ascending: true);
+      if (mounted && (rows as List).isNotEmpty) {
+        setState(() {
+          _gifts = rows
+              .map((g) => {
+                    'name': g['name']?.toString() ?? 'Gift',
+                    'icon': g['icon']?.toString() ?? '🎁',
+                    'cost': (g['price_coins'] as num?)?.toInt() ?? 100,
+                  })
+              .toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final gifts = [
-      {'name': 'Royal Rose', 'cost': 10, 'icon': '🌹'},
-      {'name': 'Emerald Gem', 'cost': 50, 'icon': '💎'},
-      {'name': 'Imperial Crown', 'cost': 200, 'icon': '👑'},
-      {'name': 'Golden Lion', 'cost': 500, 'icon': '🦁'},
-      {'name': 'Royal Supercar', 'cost': 2000, 'icon': '🏎️'},
-      {'name': 'Diamond Castle', 'cost': 5000, 'icon': '🏰'},
-    ];
+    final gifts = _gifts;
+    final onSendGift = widget.onSendGift;
 
     return Container(
       padding: const EdgeInsets.all(20),

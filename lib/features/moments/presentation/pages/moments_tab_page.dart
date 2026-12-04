@@ -328,14 +328,7 @@ class _MomentsTabPageState extends State<MomentsTabPage> {
                                             _composerShortcut(
                                               icon: Icons.photo_library_rounded,
                                               color: AppColors.primaryGreen,
-                                              label: 'Upload Photo',
-                                              onTap: () =>
-                                                  _openCreateMoment(context),
-                                            ),
-                                            _composerShortcut(
-                                              icon: Icons.edit_note_rounded,
-                                              color: AppColors.goldCoin,
-                                              label: 'Write Post',
+                                              label: 'Photo / Post',
                                               onTap: () =>
                                                   _openCreateMoment(context),
                                             ),

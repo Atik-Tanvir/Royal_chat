@@ -44,7 +44,7 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
     {
       'title': 'STOCK RACER',
       'sub': 'Balanced Speed',
-      'odds': '2.2x',
+      'odds': '1.9x',
       'pool': '340.5K',
       'color': const Color(0xFF3B82F6),
       'icon': Icons.directions_car_filled,
@@ -143,6 +143,13 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
             createdAt: DateTime.now(),
           );
           await WalletTransactionService.recordTransaction(tx);
+          await WalletTransactionService.recordSupabaseCoinTransaction(
+            userId: currentUserId,
+            type: 'game_win',
+            amount: winPayout.toDouble(),
+            balanceAfter: newBalance,
+            description: 'Lucky Race Won ($winnerKey ${multiplier}x)',
+          );
 
           if (mounted) {
             context.read<ProfileBloc>().add(LoadUserProfileEvent());
@@ -159,12 +166,14 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
       }
     }
 
-    // Reset bets for all lanes
-    setState(() {
-      for (final lane in _lanes) {
-        lane['myBet'] = 0;
-      }
-    });
+    // Keep previous bets if Auto Repeat is active, otherwise clear
+    if (!_autoRepeat) {
+      setState(() {
+        for (final lane in _lanes) {
+          lane['myBet'] = 0;
+        }
+      });
+    }
   }
 
   @override

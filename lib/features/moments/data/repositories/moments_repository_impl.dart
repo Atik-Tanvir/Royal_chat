@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../domain/entities/moment_comment.dart';
 import '../../domain/entities/moment_post.dart';
@@ -103,8 +105,9 @@ class MomentsRepositoryImpl implements MomentsRepository {
   @override
   Future<void> publishPostToRemote(MomentPost post) async {
     try {
-      await SupabaseConfig.client.from('moments').insert({
-        'author_id': post.authorId,
+      await SupabaseConfig.client.from('moments').upsert({
+        'id': post.id,
+        'author_id': post.authorId.isNotEmpty ? post.authorId : (AuthSessionManager.currentUserId ?? 'user_guest'),
         'author_name': post.authorName,
         'author_avatar': post.authorAvatar,
         'country_flag': post.countryFlag,
@@ -112,22 +115,80 @@ class MomentsRepositoryImpl implements MomentsRepository {
         'content': post.content,
         'media_urls': post.imageUrls,
         'category': post.category,
-        'location': post.location,
+        'location': post.location ?? '',
         'likes_count': post.likesCount,
         'comments_count': post.commentsCount,
-      }).timeout(const Duration(seconds: 3));
-    } catch (_) {}
+        'shares_count': post.sharesCount,
+        'is_repost': post.isRepost,
+        'reposted_from_author': post.repostedFromAuthor,
+        'reposted_from_post_id': post.repostedFromPostId,
+      }).timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('[MomentsRepo] publishPostToRemote error: $e');
+    }
   }
 
   @override
-  Future<void> toggleLikeRemote(String postId, int nextLikesCount) async {
+  Future<void> deletePostRemote(String postId) async {
+    try {
+      await SupabaseConfig.client
+          .from('moments')
+          .delete()
+          .eq('id', postId)
+          .timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('[MomentsRepo] deletePostRemote error: $e');
+    }
+  }
+
+  @override
+  Future<void> toggleLikeRemote(String postId, int nextLikesCount, {bool? isLiked}) async {
     try {
       await SupabaseConfig.client
           .from('moments')
           .update({'likes_count': nextLikesCount})
           .eq('id', postId)
           .timeout(const Duration(seconds: 3));
-    } catch (_) {}
+
+      final uid = AuthSessionManager.currentUserId;
+      if (uid != null && uid.isNotEmpty && isLiked != null) {
+        if (isLiked) {
+          await SupabaseConfig.client.from('moment_likes').upsert(
+            {'post_id': postId, 'user_id': uid},
+            onConflict: 'post_id,user_id',
+          );
+        } else {
+          await SupabaseConfig.client
+              .from('moment_likes')
+              .delete()
+              .eq('post_id', postId)
+              .eq('user_id', uid);
+        }
+      }
+    } catch (e) {
+      debugPrint('[MomentsRepo] toggleLikeRemote error: $e');
+    }
+  }
+
+  @override
+  Future<void> addCommentRemote(MomentComment comment, int totalCommentsCount) async {
+    try {
+      await SupabaseConfig.client.from('moment_comments').upsert({
+        'id': comment.id,
+        'post_id': comment.postId,
+        'user_id': comment.userId.isNotEmpty ? comment.userId : (AuthSessionManager.currentUserId ?? 'user_guest'),
+        'user_name': comment.userName,
+        'user_avatar': comment.userAvatar,
+        'text': comment.text,
+      }).timeout(const Duration(seconds: 4));
+
+      await SupabaseConfig.client
+          .from('moments')
+          .update({'comments_count': totalCommentsCount})
+          .eq('id', comment.postId);
+    } catch (e) {
+      debugPrint('[MomentsRepo] addCommentRemote error: $e');
+    }
   }
 
   @override
@@ -200,6 +261,62 @@ class MomentsRepositoryImpl implements MomentsRepository {
       _storiesKey,
       jsonEncode(stories.map((s) => s.toJson()).toList()),
     );
+  }
+
+  @override
+  Future<void> createStoryRemote(MomentStory story) async {
+    try {
+      await SupabaseConfig.client.from('stories').upsert({
+        'id': story.id,
+        'author_id': story.authorId.isNotEmpty ? story.authorId : (AuthSessionManager.currentUserId ?? 'user_guest'),
+        'author_name': story.authorName,
+        'author_avatar': story.authorAvatar,
+        'country_flag': story.countryFlag,
+        'media_url': story.mediaUrl,
+        'caption': story.caption,
+        'bg_gradient_index': story.bgGradientIndex,
+        'views_count': story.viewsCount,
+        'likes_count': story.likesCount,
+        'expires_at': story.expiresAt.toIso8601String(),
+      }).timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('[MomentsRepo] createStoryRemote error: $e');
+    }
+  }
+
+  @override
+  Future<void> deleteStoryRemote(String storyId) async {
+    try {
+      await SupabaseConfig.client
+          .from('stories')
+          .delete()
+          .eq('id', storyId)
+          .timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('[MomentsRepo] deleteStoryRemote error: $e');
+    }
+  }
+
+  @override
+  Future<void> toggleFollowRemote(String targetAuthorId, bool isFollowing) async {
+    final uid = AuthSessionManager.currentUserId;
+    if (uid == null || uid.isEmpty || targetAuthorId.isEmpty || uid == targetAuthorId) return;
+    try {
+      if (isFollowing) {
+        await SupabaseConfig.client.from('user_follows').upsert(
+          {'follower_id': uid, 'following_id': targetAuthorId},
+          onConflict: 'follower_id,following_id',
+        );
+      } else {
+        await SupabaseConfig.client
+            .from('user_follows')
+            .delete()
+            .eq('follower_id', uid)
+            .eq('following_id', targetAuthorId);
+      }
+    } catch (e) {
+      debugPrint('[MomentsRepo] toggleFollowRemote error: $e');
+    }
   }
 
   @override

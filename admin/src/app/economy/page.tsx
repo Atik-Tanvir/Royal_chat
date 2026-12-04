@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { supabase } from '../../shared/lib/supabase';
 import { Switch } from '../../shared/components/ui/Switch';
 import { Badge } from '../../shared/components/ui/Badge';
 import { formatCoins, formatUSD } from '../../shared/lib/utils';
@@ -10,9 +11,6 @@ import {
   Gem,
   Save,
   CheckCircle2,
-  Gift,
-  UserPlus,
-  Sparkles,
 } from 'lucide-react';
 
 interface DailyRewardDay {
@@ -101,8 +99,52 @@ export default function EconomyPage() {
     );
   }
 
-  function handleSaveEconomySettings() {
+  useEffect(() => {
+    async function loadEconomyConfig() {
+      try {
+        const { data } = await supabase
+          .from('system_messages')
+          .select('content')
+          .eq('type', 'economy_config')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (data?.content) {
+          const parsed = JSON.parse(data.content);
+          if (Array.isArray(parsed.dailyDays)) setDailyDays(parsed.dailyDays);
+          if (typeof parsed.enableDoubleRewardAd === 'boolean') {
+            setEnableDoubleRewardAd(parsed.enableDoubleRewardAd);
+          }
+          if (parsed.promoConfig) setPromoConfig(parsed.promoConfig);
+          if (typeof parsed.exchangeRate === 'number') setExchangeRate(parsed.exchangeRate);
+          if (Array.isArray(parsed.packages)) setPackages(parsed.packages);
+        }
+      } catch (err) {
+        console.error('Failed to load economy_config:', err);
+      }
+    }
+    loadEconomyConfig();
+  }, []);
+
+  async function handleSaveEconomySettings() {
     setIsSaved(true);
+    try {
+      await supabase.from('system_messages').insert({
+        title: 'economy_config',
+        type: 'economy_config',
+        content: JSON.stringify({
+          dailyDays,
+          enableDoubleRewardAd,
+          promoConfig,
+          exchangeRate,
+          packages,
+          updatedAt: new Date().toISOString(),
+        }),
+        is_read: true,
+      });
+    } catch (err) {
+      console.error('Failed to save economy_config:', err);
+    }
     setTimeout(() => setIsSaved(false), 2500);
   }
 

@@ -38,9 +38,14 @@ class SelectCategoryFilterEvent extends PartyEvent {
 class CreateNewRoomEvent extends PartyEvent {
   final String title;
   final String category;
+  final String? roomId;
 
-  const CreateNewRoomEvent({required this.title, required this.category});
+  const CreateNewRoomEvent({
+    required this.title,
+    required this.category,
+    this.roomId,
+  });
 
   @override
-  List<Object?> get props => [title, category];
+  List<Object?> get props => [title, category, roomId];
 }

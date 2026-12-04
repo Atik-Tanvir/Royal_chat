@@ -13,12 +13,9 @@ import {
   Search,
   PowerOff,
   Megaphone,
-  Send,
-  AlertCircle,
   Headphones,
   Volume2,
   VolumeX,
-  Activity,
 } from 'lucide-react';
 
 interface Seat {
@@ -33,7 +30,7 @@ const mockRooms: (RoomRecord & { seats: Seat[] })[] = [
     id: 'room_bd_01',
     title: "Sadia's Royal Music & Chat",
     host_name: 'Sadia Islam',
-    host_avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150',
+    host_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
     category: 'Chatroom',
     country: 'Bangladesh',
     country_flag: '🇧🇩',
@@ -55,7 +52,7 @@ const mockRooms: (RoomRecord & { seats: Seat[] })[] = [
     id: 'room_pk_02',
     title: 'Lucky Race Turbo High Rollers 🏎️',
     host_name: 'Killer Prince',
-    host_avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+    host_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg',
     category: 'Lucky Race',
     country: 'Pakistan',
     country_flag: '🇵🇰',
@@ -77,7 +74,7 @@ const mockRooms: (RoomRecord & { seats: Seat[] })[] = [
     id: 'room_uae_03',
     title: 'Dubai PK Battle Finals 🏆',
     host_name: 'Ahmad Sheikh',
-    host_avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
+    host_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg',
     category: 'PK',
     country: 'United Arab Emirates',
     country_flag: '🇦🇪',
@@ -119,21 +116,34 @@ export default function RoomsPage() {
         const { data } = await supabase
           .from('rooms')
           .select('*')
+          .eq('status', 'live')
           .order('created_at', { ascending: false });
         if (data && data.length > 0) {
-          const formatted = data.map((r: any) => ({
-            ...r,
-            seats: r.seats || [
-              { index: 1, userName: r.host_name, isMuted: false, isLocked: false },
-              { index: 2, isMuted: false, isLocked: false },
-              { index: 3, isMuted: false, isLocked: false },
-              { index: 4, isMuted: false, isLocked: false },
-              { index: 5, isMuted: false, isLocked: false },
-              { index: 6, isMuted: false, isLocked: false },
-              { index: 7, isMuted: false, isLocked: false },
-              { index: 8, isMuted: false, isLocked: false },
-            ],
-          }));
+          const roomIds = data.map((r: any) => r.id);
+          const { data: seatRows } = await supabase
+            .from('room_seats')
+            .select('*')
+            .in('room_id', roomIds);
+
+          const seatsByRoom: Record<string, any[]> = {};
+          (seatRows || []).forEach((s: any) => {
+            if (!seatsByRoom[s.room_id]) seatsByRoom[s.room_id] = [];
+            seatsByRoom[s.room_id].push(s);
+          });
+
+          const formatted = data.map((r: any) => {
+            const dbSeats = seatsByRoom[r.id] || [];
+            const seats: Seat[] = Array.from({ length: 8 }, (_, idx) => {
+              const found = dbSeats.find((s: any) => Number(s.seat_index) === idx);
+              return {
+                index: idx + 1,
+                userName: found?.user_name || (idx === 0 ? r.host_name : undefined),
+                isMuted: Boolean(found?.is_muted),
+                isLocked: Boolean(found?.is_locked),
+              };
+            });
+            return { ...r, seats };
+          });
           setRooms(formatted);
         }
       } catch (err) {
@@ -149,14 +159,24 @@ export default function RoomsPage() {
   );
   const [alertText, setAlertText] = useState('');
 
-  function handleSendRoomAlert(e: React.FormEvent) {
+  async function handleSendRoomAlert(e: React.FormEvent) {
     e.preventDefault();
     if (!alertText) return;
-    setActiveRoomAlert(alertText);
+    const msg = alertText;
+    setActiveRoomAlert(msg);
     setAlertText('');
     setIsAlertModalOpen(false);
+    try {
+      await supabase.from('system_messages').insert({
+        title: 'Room Broadcast Alert',
+        type: 'announcement',
+        content: msg,
+        is_read: false,
+      });
+    } catch (err) {
+      console.error('Failed to broadcast room alert:', err);
+    }
   }
-
 
   async function terminateRoom(roomId: string) {
     if (!confirm('Close this live room?')) return;
@@ -168,28 +188,52 @@ export default function RoomsPage() {
     }
   }
 
-  function toggleSeatMute(roomId: string, seatIndex: number) {
+  async function toggleSeatMute(roomId: string, seatIndex: number) {
+    const roomObj = rooms.find((r) => r.id === roomId);
+    const targetSeat = roomObj?.seats.find((s) => s.index === seatIndex);
+    const nextMuted = !(targetSeat?.isMuted ?? false);
     setRooms((prev) =>
       prev.map((room) => {
         if (room.id !== roomId) return room;
         return {
           ...room,
-          seats: room.seats.map((s) => (s.index === seatIndex ? { ...s, isMuted: !s.isMuted } : s)),
+          seats: room.seats.map((s) => (s.index === seatIndex ? { ...s, isMuted: nextMuted } : s)),
         };
       })
     );
+    try {
+      await supabase
+        .from('room_seats')
+        .update({ is_muted: nextMuted })
+        .eq('room_id', roomId)
+        .eq('seat_index', seatIndex - 1);
+    } catch (e) {
+      console.error(e);
+    }
   }
 
-  function toggleSeatLock(roomId: string, seatIndex: number) {
+  async function toggleSeatLock(roomId: string, seatIndex: number) {
+    const roomObj = rooms.find((r) => r.id === roomId);
+    const targetSeat = roomObj?.seats.find((s) => s.index === seatIndex);
+    const nextLocked = !(targetSeat?.isLocked ?? false);
     setRooms((prev) =>
       prev.map((room) => {
         if (room.id !== roomId) return room;
         return {
           ...room,
-          seats: room.seats.map((s) => (s.index === seatIndex ? { ...s, isLocked: !s.isLocked } : s)),
+          seats: room.seats.map((s) => (s.index === seatIndex ? { ...s, isLocked: nextLocked } : s)),
         };
       })
     );
+    try {
+      await supabase
+        .from('room_seats')
+        .update({ is_locked: nextLocked })
+        .eq('room_id', roomId)
+        .eq('seat_index', seatIndex - 1);
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   const filteredRooms = rooms.filter((r) => {

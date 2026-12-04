@@ -30,25 +30,40 @@ export default function LeaderboardsPage() {
   useEffect(() => {
     async function loadLeaderboards() {
       try {
-        const { data } = await supabase
-          .from('leaderboards')
+        const sortColumn =
+          activeType === 'Charm'
+            ? 'gem_balance'
+            : activeType === 'Invitation'
+            ? 'fans_count'
+            : 'coin_balance';
+
+        const { data: profileData } = await supabase
+          .from('profiles')
           .select('*')
-          .order('rank', { ascending: true });
-        if (data && data.length > 0) {
-          const mapped: LeaderboardUser[] = data.map((item: any, idx: number) => ({
-            rank: item.rank || idx + 1,
-            userId: item.user_id || `user_${idx}`,
-            username: item.user_name || 'Royal Player',
-            avatarUrl: item.user_avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
-            flag: item.country_flag || '🇧🇩',
-            country: item.country || 'Bangladesh',
-            gender: '♂ 22',
-            level: 5,
-            score: Number(item.score) || 100000,
-            usdEquivalent: Math.round((Number(item.score) || 100000) / 500000),
-            type: (item.type === 'hourly' ? 'Game' : item.type === 'invites' ? 'Invitation' : 'Wealth') as any,
-            isAnonymous: item.is_anonymous || false,
-          }));
+          .eq('is_banned', false)
+          .order(sortColumn, { ascending: false })
+          .limit(30);
+
+        if (profileData && profileData.length > 0) {
+          const mapped: LeaderboardUser[] = profileData.map((p: any, idx: number) => {
+            const rawScore = Number(p[sortColumn]) || 0;
+            return {
+              rank: idx + 1,
+              userId: p.id,
+              username: p.nickname || 'Royal Player',
+              avatarUrl:
+                p.avatar_url ||
+                'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
+              flag: p.country_flag || '🇧🇩',
+              country: p.country || 'Bangladesh',
+              gender: p.gender || '♂ 22',
+              level: Number(p.level) || 1,
+              score: rawScore,
+              usdEquivalent: Math.round(rawScore / 1000),
+              type: activeType,
+              isAnonymous: false,
+            };
+          });
           setRankings(mapped);
         }
       } catch (err) {
@@ -56,14 +71,14 @@ export default function LeaderboardsPage() {
       }
     }
     loadLeaderboards();
-  }, []);
+  }, [activeType, period]);
 
   const [rankings, setRankings] = useState<LeaderboardUser[]>([
     {
       rank: 1,
       userId: 'user_ahmad',
       username: 'A H M A D',
-      avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
+      avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg',
       flag: '🇸🇦',
       country: 'Saudi Arabia',
       gender: '♂ 27',
@@ -77,7 +92,7 @@ export default function LeaderboardsPage() {
       rank: 2,
       userId: 'user_killer',
       username: 'K I L L E R',
-      avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+      avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_shihab_star.jpg',
       flag: '🇵🇰',
       country: 'Pakistan',
       gender: '♂ 20',
@@ -91,7 +106,7 @@ export default function LeaderboardsPage() {
       rank: 3,
       userId: 'user_queen',
       username: 'Dark Queen',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+      avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
       flag: '🇵🇰',
       country: 'Pakistan',
       gender: '♀ 19',
@@ -105,7 +120,7 @@ export default function LeaderboardsPage() {
       rank: 4,
       userId: 'user_hunter',
       username: 'H U N T E R',
-      avatarUrl: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150',
+      avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg',
       flag: '🇺🇸',
       country: 'United States',
       gender: '♂ 19',
@@ -119,7 +134,7 @@ export default function LeaderboardsPage() {
       rank: 5,
       userId: 'user_ang',
       username: 'ANGELINA 💖',
-      avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+      avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_priya_live.jpg',
       flag: '🇧🇩',
       country: 'Bangladesh',
       gender: '♀ 21',
@@ -131,9 +146,14 @@ export default function LeaderboardsPage() {
     },
   ]);
 
-  function disqualifyUser(userId: string) {
-    if (!confirm('Disqualify user?')) return;
+  async function disqualifyUser(userId: string) {
+    if (!confirm('Disqualify user from Leaderboard?')) return;
     setRankings((prev) => prev.filter((r) => r.userId !== userId));
+    try {
+      await supabase.from('profiles').update({ is_banned: true }).eq('id', userId);
+    } catch (err) {
+      console.error('Disqualify sync error:', err);
+    }
   }
 
   const filteredRankings = rankings.filter((r) => {

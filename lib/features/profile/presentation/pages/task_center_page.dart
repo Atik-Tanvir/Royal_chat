@@ -145,6 +145,11 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
           _tasks[i] = _tasks[i].copyWith(isClaimed: true);
         }
       }
+      for (final pts in [30, 60, 100]) {
+        if (prefs.getBool('chest_${pts}_$today') == true) {
+          _openedChests.add(pts);
+        }
+      }
       _dailyPoints = _calculateTotalPoints();
     });
   }
@@ -211,6 +216,18 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
       );
       return;
     }
+
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setBool('chest_${requiredPoints}_$today', true);
+    });
+
+    context.read<ProfileBloc>().add(
+          CreditGemsEvent(
+            amount: rewardGems.toDouble(),
+            description: 'Mystery Chest ($requiredPoints pts) Diamond Reward',
+          ),
+        );
 
     setState(() {
       _openedChests.add(requiredPoints);

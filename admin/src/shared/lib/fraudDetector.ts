@@ -1,0 +1,198 @@
+import type { ProfileRecord, WithdrawalRecord } from './supabase';
+
+export interface FraudAnalysis {
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  score: number;
+  flags: string[];
+  cleanNumber: string;
+  isDuplicate: boolean;
+  duplicateUsers: string[];
+  isUnderThreshold: boolean;
+  isInvalidFormat: boolean;
+  isVelocityAlert: boolean;
+  isBannedUser: boolean;
+  isDeviceFarm: boolean;
+}
+
+export interface DeviceRegRecord {
+  deviceId: string;
+  userId: string;
+  method?: string;
+  hint?: string;
+}
+
+export function extractTargetNumber(rawAccount?: string, rawGateway?: string): string {
+  const text = (rawAccount || rawGateway || '').trim();
+  const bracketIndex = text.indexOf('[');
+  let target = bracketIndex > 0 ? text.substring(0, bracketIndex).trim() : text;
+  target = target.replace(/^[a-zA-Z\s]+:/, '').trim();
+  return target;
+}
+
+export function analyzeWithdrawalsFraud({
+  withdrawals,
+  profilesById = {},
+  deviceRegistrations = [],
+  minUsdThreshold = 5.0,
+}: {
+  withdrawals: WithdrawalRecord[];
+  profilesById?: Record<string, ProfileRecord>;
+  deviceRegistrations?: DeviceRegRecord[];
+  minUsdThreshold?: number;
+}): Record<string, FraudAnalysis> {
+  const reports: Record<string, FraudAnalysis> = {};
+
+  // 1. Map normalized destination phone/UPI -> unique user IDs
+  const destToUsers: Record<string, Set<string>> = {};
+  withdrawals.forEach((w) => {
+    const dest = extractTargetNumber(w.account_number, w.gateway).toLowerCase();
+    if (dest && dest.length >= 6) {
+      if (!destToUsers[dest]) destToUsers[dest] = new Set();
+      destToUsers[dest].add(w.user_id);
+    }
+  });
+
+  // 2. Map user ID -> device IDs & device ID -> user IDs (multi-account farm detection)
+  const deviceToUsers: Record<string, Set<string>> = {};
+  const userToDevices: Record<string, Set<string>> = {};
+  deviceRegistrations.forEach((rec) => {
+    if (!rec.deviceId || !rec.userId) return;
+    if (!deviceToUsers[rec.deviceId]) deviceToUsers[rec.deviceId] = new Set();
+    deviceToUsers[rec.deviceId].add(rec.userId);
+    if (!userToDevices[rec.userId]) userToDevices[rec.userId] = new Set();
+    userToDevices[rec.userId].add(rec.deviceId);
+  });
+
+  // 3. Velocity map: user_id -> requests in last 24h
+  const userVelocity: Record<string, number> = {};
+  const oneDayAgo = Date.now() - 86400000;
+  withdrawals.forEach((w) => {
+    const t = new Date(w.created_at).getTime();
+    if (!Number.isNaN(t) && t > oneDayAgo) {
+      userVelocity[w.user_id] = (userVelocity[w.user_id] || 0) + 1;
+    }
+  });
+
+  // 4. Evaluate every withdrawal
+  withdrawals.forEach((w) => {
+    const cleanDest = extractTargetNumber(w.account_number, w.gateway);
+    const flags: string[] = [];
+    let score = 0;
+
+    // Rule A: Duplicate payout destination across multiple accounts (+50)
+    const associatedUsers = destToUsers[cleanDest.toLowerCase()]
+      ? Array.from(destToUsers[cleanDest.toLowerCase()])
+      : [];
+    const isDuplicate = associatedUsers.length > 1;
+    if (isDuplicate) {
+      score += 50;
+      flags.push(
+        `🚨 Multi-Account Payout Ring: Same number/UPI used by ${associatedUsers.length} accounts (${associatedUsers.join(', ')})`
+      );
+    }
+
+    // Rule B: Banned user attempting withdrawal (+80)
+    const userProfile = profilesById[w.user_id];
+    const isBannedUser = Boolean(userProfile?.is_banned);
+    if (isBannedUser) {
+      score += 80;
+      flags.push('⛔ Banned Account: User is currently banned in Profiles database');
+    }
+
+    // Rule C: Multi-account device farming check (+45)
+    const userDevs = userToDevices[w.user_id] ? Array.from(userToDevices[w.user_id]) : [];
+    const sharedDeviceUsers = new Set<string>();
+    userDevs.forEach((dId) => {
+      (deviceToUsers[dId] || new Set()).forEach((uid) => {
+        if (uid !== w.user_id) sharedDeviceUsers.add(uid);
+      });
+    });
+    const isDeviceFarm = sharedDeviceUsers.size > 0;
+    if (isDeviceFarm) {
+      score += 45;
+      flags.push(
+        `📱 Device Farm Alert: Device shared with ${Array.from(sharedDeviceUsers).join(', ')}`
+      );
+    }
+
+    // Rule D: Amount vs Gems consistency (1,000 gems = $1.00 USD) (+40)
+    const expectedUsd = Number((w.gems / 1000).toFixed(2));
+    if (w.gems > 0 && Math.abs(expectedUsd - w.amount) > 0.5) {
+      score += 40;
+      flags.push(
+        `⚖️ Ledger Mismatch: ${w.gems.toLocaleString()} gems should equal $${expectedUsd}, requested $${w.amount}`
+      );
+    }
+
+    // Rule E: Minimum withdrawal threshold check (+40)
+    const minGems = Math.round(minUsdThreshold * 1000);
+    const isUnderThreshold = w.amount < minUsdThreshold || w.gems < minGems;
+    if (isUnderThreshold) {
+      score += 40;
+      flags.push(
+        `⚠️ Under-Threshold: Requested $${w.amount} (Minimum is $${minUsdThreshold.toFixed(2)} USD / ${minGems.toLocaleString()} gems)`
+      );
+    }
+
+    // Rule F: Gateway format validation (BD wallets vs UPI/Global) (+35)
+    let isInvalidFormat = false;
+    const gw = (w.gateway || '').toLowerCase();
+    const isBdMobileWallet = gw.includes('bkash') || gw.includes('nagad') || gw.includes('rocket');
+    if (isBdMobileWallet) {
+      const mobileRegex = /^01[3-9]\d{8}$/;
+      const pureDigits = cleanDest.replace(/\D/g, '');
+      if (!mobileRegex.test(pureDigits)) {
+        isInvalidFormat = true;
+        score += 35;
+        flags.push('❌ Invalid Mobile Wallet: Must be 11 digits starting with 013-019');
+      }
+    } else {
+      const hasAt = cleanDest.includes('@') && cleanDest.length >= 5;
+      const pureDigits = cleanDest.replace(/\D/g, '');
+      const is10to11Digit = pureDigits.length === 10 || pureDigits.length === 11;
+      if (!hasAt && !is10to11Digit) {
+        isInvalidFormat = true;
+        score += 35;
+        flags.push('❌ Invalid UPI / Phone: Expected 10-11 digit phone or valid UPI ID');
+      }
+    }
+
+    // Rule G: 24-hour velocity burst (+25)
+    const velocity = userVelocity[w.user_id] || 0;
+    const isVelocityAlert = velocity >= 3;
+    if (isVelocityAlert) {
+      score += 25;
+      flags.push(`⚡ High Velocity: ${velocity} requests created in the last 24 hours`);
+    }
+
+    let riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' = 'LOW';
+    if (
+      score >= 40 ||
+      isDuplicate ||
+      isBannedUser ||
+      isDeviceFarm ||
+      isUnderThreshold ||
+      isInvalidFormat
+    ) {
+      riskLevel = 'HIGH';
+    } else if (score >= 20 || isVelocityAlert) {
+      riskLevel = 'MEDIUM';
+    }
+
+    reports[w.id] = {
+      riskLevel,
+      score: Math.min(100, score),
+      flags,
+      cleanNumber: cleanDest,
+      isDuplicate,
+      duplicateUsers: associatedUsers,
+      isUnderThreshold,
+      isInvalidFormat,
+      isVelocityAlert,
+      isBannedUser,
+      isDeviceFarm,
+    };
+  });
+
+  return reports;
+}

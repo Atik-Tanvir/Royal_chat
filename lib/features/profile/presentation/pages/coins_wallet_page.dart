@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/services/meta_tracking_service.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
 import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
@@ -190,7 +191,12 @@ class CoinsWalletPage extends StatelessWidget {
                       title: 'Play Bucket Spin (8-Item)',
                       subtitle: 'Win 2x Coins every 35s 🪙',
                       onTap: () {
-                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const BucketPredictionGamePage(),
+                          ),
+                        );
                       },
                     ),
 
@@ -301,7 +307,7 @@ class _TopUpBottomSheet extends StatelessWidget {
       {'coins': '10,000', 'raw': 10000.0, 'bonus': '+7,500', 'price': '\$0.99'},
       {'coins': '55,000', 'raw': 55000.0, 'bonus': '+41,250', 'price': '\$4.99'},
       {'coins': '230,000', 'raw': 230000.0, 'bonus': '+172,500', 'price': '\$19.99'},
-      {'coins': '600,000', 'raw': 60000.0, 'bonus': '+450,000', 'price': '\$49.99'},
+      {'coins': '600,000', 'raw': 600000.0, 'bonus': '+450,000', 'price': '\$49.99'},
       {'coins': '1,300,000', 'raw': 1300000.0, 'bonus': '+975,000', 'price': '\$99.99'},
     ];
 

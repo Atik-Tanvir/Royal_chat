@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
+import '../../../../core/services/wallet_transaction_service.dart';
 import '../../domain/entities/bucket_game_item.dart';
 import '../../domain/entities/color_game_option.dart';
 import '../../domain/entities/games_control_config.dart';
@@ -421,6 +422,17 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
       guestFallbackBalance: nextGuestBalance,
       profileBalanceSyncTick: nextSyncTick,
     ));
+
+    if (adminCutCoins > 0 && !isGuest) {
+      await WalletTransactionService.recordAdminCoinCharge(
+        payerUserId: uid,
+        sourceType: 'game_fee',
+        coinsCharged: adminCutCoins.toDouble(),
+        callerBalanceAfter: currentFinalBalance,
+        description: 'Color Spin ($adminPctText%) House Commission',
+        referenceId: _gameId,
+      );
+    }
 
     if (netWinCoins > 0 && !isGuest) {
       await repository.updateUserCoinBalance(

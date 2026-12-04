@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { supabase } from '../../shared/lib/supabase';
 import { Badge } from '../../shared/components/ui/Badge';
 import { Switch } from '../../shared/components/ui/Switch';
 import {
@@ -106,6 +107,26 @@ export default function SettingsPage() {
         }
       })
       .catch((err) => console.error('Failed to load R2 config', err));
+
+    supabase
+      .from('system_messages')
+      .select('content')
+      .eq('type', 'app_settings')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }: { data: any }) => {
+        if (data?.content) {
+          try {
+            const parsed = JSON.parse(data.content);
+            if (typeof parsed.maintenanceMode === 'boolean') setMaintenanceMode(parsed.maintenanceMode);
+            if (parsed.authSettings) setAuthSettings(parsed.authSettings);
+            if (parsed.callSettings) setCallSettings(parsed.callSettings);
+            if (typeof parsed.bannedWords === 'string') setBannedWords(parsed.bannedWords);
+            if (parsed.versionSettings) setVersionSettings(parsed.versionSettings);
+          } catch {}
+        }
+      });
   }, []);
 
   async function handleSaveR2() {
@@ -170,9 +191,26 @@ export default function SettingsPage() {
     }
   }
 
-  function handleSaveSettings(e: React.FormEvent) {
+  async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
     setIsSaved(true);
+    try {
+      await supabase.from('system_messages').insert({
+        title: 'app_settings',
+        type: 'app_settings',
+        content: JSON.stringify({
+          maintenanceMode,
+          authSettings,
+          callSettings,
+          bannedWords,
+          versionSettings,
+          updatedAt: new Date().toISOString(),
+        }),
+        is_read: true,
+      });
+    } catch (err) {
+      console.error('Failed to save app_settings:', err);
+    }
     setTimeout(() => setIsSaved(false), 2500);
   }
 
@@ -206,7 +244,7 @@ export default function SettingsPage() {
             <span className="text-xs font-bold text-slate-400 uppercase">Supabase PostgreSQL</span>
             <Badge variant="emerald">Connected</Badge>
           </div>
-          <p className="text-sm font-bold text-white font-mono truncate">wyjkmythhskebenxxblb</p>
+          <p className="text-sm font-bold text-white font-mono truncate">bzzzbogcrhfjahtrnazy</p>
           <p className="text-[11px] text-slate-400 mt-1">Real-time sync active · 15 tables synced</p>
         </div>
 

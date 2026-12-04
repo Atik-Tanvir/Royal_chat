@@ -427,26 +427,8 @@ class _SocialProfilePageState extends State<SocialProfilePage> {
                                     ),
                                   ),
                                   style: ElevatedButton.styleFrom(
+                                    foregroundColor: Colors.white,
                                     backgroundColor: AppColors.primaryGreen,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                flex: 2,
-                                child: OutlinedButton.icon(
-                                  onPressed: () => _openEditProfileSheet(context, profile),
-                                  icon: const Icon(Icons.edit_rounded, size: 17),
-                                  label: const Text(
-                                    'Edit Profile',
-                                    style: TextStyle(fontWeight: FontWeight.w700),
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.primaryGreen,
-                                    side: const BorderSide(color: AppColors.primaryGreen),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(20),
                                     ),

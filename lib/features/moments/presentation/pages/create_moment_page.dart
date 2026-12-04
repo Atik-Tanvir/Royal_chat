@@ -165,29 +165,7 @@ class _CreateMomentPageState extends State<CreateMomentPage> {
           'Create Moment',
           style: TextStyle(color: Color(0xFF1E293B), fontWeight: FontWeight.bold, fontSize: 17),
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              onPressed: _isUploading ? null : _onPublish,
-              tooltip: 'Publish Moment',
-              icon: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: _isUploading ? Colors.grey : AppColors.gemEmerald,
-                  shape: BoxShape.circle,
-                ),
-                child: _isUploading
-                    ? const Padding(
-                        padding: EdgeInsets.all(10),
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.send_rounded, color: Colors.white, size: 20),
-              ),
-            ),
-          ),
-        ],
+        actions: const [],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),

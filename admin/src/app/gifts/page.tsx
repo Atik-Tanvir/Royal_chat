@@ -13,10 +13,6 @@ import {
   Edit2,
   Trash2,
   Store,
-  Sparkles,
-  Car,
-  MessageSquare,
-  Crown,
 } from 'lucide-react';
 
 interface VirtualGift {
@@ -259,9 +255,40 @@ export default function GiftsAndMallPage() {
       } catch (err) {
         console.error('Error fetching gifts:', err);
       }
+
+      try {
+        const { data: mallRow } = await supabase
+          .from('system_messages')
+          .select('content')
+          .eq('type', 'mall_catalog_config')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (mallRow?.content) {
+          const parsedMall = JSON.parse(mallRow.content);
+          if (Array.isArray(parsedMall) && parsedMall.length > 0) {
+            setMallItems(parsedMall);
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching mall items:', err);
+      }
     }
     loadGifts();
   }, []);
+
+  async function persistMallItems(nextMall: MallStoreItem[]) {
+    try {
+      await supabase.from('system_messages').insert({
+        title: 'mall_catalog_config',
+        type: 'mall_catalog_config',
+        content: JSON.stringify(nextMall),
+        is_read: true,
+      });
+    } catch (err) {
+      console.error('Failed to sync mall catalog:', err);
+    }
+  }
 
   // Gift Handlers
   function openCreateGiftModal() {
@@ -290,7 +317,7 @@ export default function GiftsAndMallPage() {
     setIsGiftModalOpen(true);
   }
 
-  function handleSaveGift(e: React.FormEvent) {
+  async function handleSaveGift(e: React.FormEvent) {
     e.preventDefault();
     if (!giftForm.name) return;
 
@@ -310,6 +337,21 @@ export default function GiftsAndMallPage() {
             : g
         )
       );
+      try {
+        await supabase
+          .from('gifts')
+          .update({
+            name: giftForm.name,
+            icon: giftForm.icon,
+            category: giftForm.category,
+            price_coins: giftForm.priceCoins,
+            animation_type: giftForm.animationType,
+            lucky_multiplier: giftForm.luckyMultiplier || '',
+          })
+          .eq('id', editingGiftId);
+      } catch (err) {
+        console.error('Gift update error:', err);
+      }
     } else {
       const newG: VirtualGift = {
         id: `gift_${Date.now()}`,
@@ -322,21 +364,45 @@ export default function GiftsAndMallPage() {
         isActive: true,
       };
       setGifts([...gifts, newG]);
+      try {
+        await supabase.from('gifts').insert({
+          id: newG.id,
+          name: newG.name,
+          icon: newG.icon,
+          category: newG.category,
+          price_coins: newG.priceCoins,
+          animation_type: newG.animationType,
+          lucky_multiplier: newG.luckyMultiplier || '',
+          is_active: true,
+        });
+      } catch (err) {
+        console.error('Gift insert error:', err);
+      }
     }
 
     setIsGiftModalOpen(false);
     setEditingGiftId(null);
   }
 
-  function toggleGift(id: string, checked: boolean) {
+  async function toggleGift(id: string, checked: boolean) {
     setGifts((prev) =>
       prev.map((g) => (g.id === id ? { ...g, isActive: checked } : g))
     );
+    try {
+      await supabase.from('gifts').update({ is_active: checked }).eq('id', id);
+    } catch (err) {
+      console.error('Gift toggle error:', err);
+    }
   }
 
-  function deleteGift(id: string) {
+  async function deleteGift(id: string) {
     if (!confirm('Remove this virtual gift?')) return;
     setGifts((prev) => prev.filter((g) => g.id !== id));
+    try {
+      await supabase.from('gifts').delete().eq('id', id);
+    } catch (err) {
+      console.error('Gift delete error:', err);
+    }
   }
 
   // Mall Item Handlers
@@ -370,21 +436,20 @@ export default function GiftsAndMallPage() {
     e.preventDefault();
     if (!mallForm.name) return;
 
+    let nextMall: MallStoreItem[];
     if (editingMallId) {
-      setMallItems((prev) =>
-        prev.map((m) =>
-          m.id === editingMallId
-            ? {
-                ...m,
-                name: mallForm.name,
-                category: mallForm.category,
-                icon: mallForm.icon,
-                priceCoins: mallForm.priceCoins,
-                duration: mallForm.duration,
-                description: mallForm.description,
-              }
-            : m
-        )
+      nextMall = mallItems.map((m) =>
+        m.id === editingMallId
+          ? {
+              ...m,
+              name: mallForm.name,
+              category: mallForm.category,
+              icon: mallForm.icon,
+              priceCoins: mallForm.priceCoins,
+              duration: mallForm.duration,
+              description: mallForm.description,
+            }
+          : m
       );
     } else {
       const newItem: MallStoreItem = {
@@ -397,22 +462,26 @@ export default function GiftsAndMallPage() {
         description: mallForm.description,
         isActive: true,
       };
-      setMallItems([...mallItems, newItem]);
+      nextMall = [...mallItems, newItem];
     }
 
+    setMallItems(nextMall);
+    persistMallItems(nextMall);
     setIsMallModalOpen(false);
     setEditingMallId(null);
   }
 
   function toggleMallItem(id: string, checked: boolean) {
-    setMallItems((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, isActive: checked } : m))
-    );
+    const nextMall = mallItems.map((m) => (m.id === id ? { ...m, isActive: checked } : m));
+    setMallItems(nextMall);
+    persistMallItems(nextMall);
   }
 
   function deleteMallItem(id: string) {
     if (!confirm('Remove this item from Mall store?')) return;
-    setMallItems((prev) => prev.filter((m) => m.id !== id));
+    const nextMall = mallItems.filter((m) => m.id !== id);
+    setMallItems(nextMall);
+    persistMallItems(nextMall);
   }
 
   const filteredMallItems = mallItems.filter((item) => {

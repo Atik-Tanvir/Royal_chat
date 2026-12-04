@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:livekit_client/livekit_client.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/r2_config.dart';
+import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/livekit_audio_service.dart';
 import '../../../../core/widgets/custom_avatar.dart';
@@ -345,9 +347,25 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         elevation: 4,
                       ),
-                      onPressed: () {
-                        Navigator.pop(dlgContext); // Close dialog
-                        Navigator.pop(context); // Exit call screen
+                      onPressed: () async {
+                        try {
+                          await SupabaseConfig.client.from('system_messages').insert({
+                            'title': 'Call Rating: $selectedRating/5',
+                            'type': 'call_rating',
+                            'content': jsonEncode({
+                              'caller_id': AuthSessionManager.currentUserId ?? 'guest',
+                              'callee_id': widget.calleeId,
+                              'rating': selectedRating,
+                              'tags': selectedTags.toList(),
+                              'duration_sec': _secondsElapsed,
+                              'coins_spent': _totalCoinsDeducted,
+                              'is_video': widget.isVideoCall,
+                            }),
+                            'is_read': true,
+                          });
+                        } catch (_) {}
+                        if (dlgContext.mounted) Navigator.pop(dlgContext);
+                        if (context.mounted) Navigator.pop(context);
                       },
                       child: const Text(
                         'Submit & Finish',

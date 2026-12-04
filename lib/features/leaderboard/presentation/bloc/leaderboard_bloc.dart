@@ -82,7 +82,10 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
     try {
       // Direct dynamic query on Supabase profiles sorted by real live wealth / charm
       final isCharm = type == LeaderboardType.charm;
-      final sortColumn = isCharm ? 'gem_balance' : 'coin_balance';
+      final isInvitation = type == LeaderboardType.invitation;
+      final sortColumn = isCharm
+          ? 'gem_balance'
+          : (isInvitation ? 'fans_count' : 'coin_balance');
 
       final response = await SupabaseConfig.client
           .from('profiles')
@@ -137,18 +140,20 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
 
   (int, String) _calculateMyStats(List<LeaderboardEntry> entries, LeaderboardType type) {
     final currentUserId = AuthSessionManager.currentUserId;
+    final myName = AuthSessionManager.currentUserName ?? '';
+    final isCharm = type == LeaderboardType.charm;
     if (currentUserId == null || currentUserId.isEmpty || entries.isEmpty) {
-      return (1, type == LeaderboardType.charm ? '0 💎' : '0 🪙');
+      return (1, isCharm ? '0 💎' : '0 🪙');
     }
 
-    final isCharm = type == LeaderboardType.charm;
     for (int i = 0; i < entries.length; i++) {
-      if (entries[i].username.contains(currentUserId.substring(0, currentUserId.length.clamp(0, 8)))) {
+      if ((myName.isNotEmpty && entries[i].username.toLowerCase() == myName.toLowerCase()) ||
+          entries[i].username.contains(currentUserId.substring(0, currentUserId.length.clamp(0, 8)))) {
         return (i + 1, '${entries[i].amountFormatted} ${isCharm ? '💎' : '🪙'}');
       }
     }
 
-    return (entries.length + 1, '16.8K ${isCharm ? '💎' : '🪙'}');
+    return (entries.length + 1, '0 ${isCharm ? '💎' : '🪙'}');
   }
 
   void _onToggleAnonymous(ToggleAnonymousEvent event, Emitter<LeaderboardState> emit) {

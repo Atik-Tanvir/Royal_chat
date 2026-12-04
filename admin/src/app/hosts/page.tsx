@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { supabase } from '../../shared/lib/supabase';
 import { Badge } from '../../shared/components/ui/Badge';
 import { formatGems } from '../../shared/lib/utils';
 import {
@@ -45,7 +46,7 @@ export default function HostsAgencyPage() {
       id: 'app_1',
       userName: 'Nusrat Jahan',
       userId: 'user_1003',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+      avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg',
       country: 'Bangladesh',
       countryFlag: '🇧🇩',
       agencyCode: 'ROYAL_BD_01',
@@ -58,7 +59,7 @@ export default function HostsAgencyPage() {
       id: 'app_2',
       userName: 'Ayesha Rahman',
       userId: 'user_1005',
-      avatarUrl: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=150',
+      avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_zarina_vip.jpg',
       country: 'Bangladesh',
       countryFlag: '🇧🇩',
       agencyCode: 'ROYAL_BD_01',
@@ -71,7 +72,7 @@ export default function HostsAgencyPage() {
       id: 'app_3',
       userName: 'Farzana Mimi',
       userId: 'user_1006',
-      avatarUrl: 'https://images.unsplash.com/photo-1488426862026-3ee34a7d66df?w=150',
+      avatarUrl: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_priya_live.jpg',
       country: 'Bangladesh',
       countryFlag: '🇧🇩',
       agencyCode: 'DIRECT_OFFICIAL',
@@ -109,10 +110,41 @@ export default function HostsAgencyPage() {
     },
   ]);
 
-  function handleApplicationDecision(id: string, decision: 'Approved' | 'Rejected') {
-    setApplications((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: decision } : a))
-    );
+  useEffect(() => {
+    supabase
+      .from('system_messages')
+      .select('*')
+      .eq('type', 'host_application')
+      .order('created_at', { ascending: false })
+      .then(({ data }) => {
+        if (data && data.length > 0) {
+          try {
+            const parsed = data.map((row: any) => JSON.parse(row.content));
+            setApplications(parsed);
+          } catch {}
+        }
+      });
+  }, []);
+
+  async function handleApplicationDecision(id: string, decision: 'Approved' | 'Rejected') {
+    const next = applications.map((a) => (a.id === id ? { ...a, status: decision } : a));
+    setApplications(next);
+    const target = next.find((a) => a.id === id);
+    try {
+      if (target) {
+        await supabase.from('system_messages').insert({
+          title: `Host Application ${decision}: ${target.userName}`,
+          type: 'host_application',
+          content: JSON.stringify(target),
+          is_read: true,
+        });
+        if (decision === 'Approved') {
+          await supabase.from('profiles').update({ is_vip: true }).eq('id', target.userId);
+        }
+      }
+    } catch (err) {
+      console.error('Host application sync error:', err);
+    }
   }
 
   return (

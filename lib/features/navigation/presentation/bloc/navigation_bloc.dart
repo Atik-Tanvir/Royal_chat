@@ -7,5 +7,10 @@ class NavigationBloc extends Bloc<NavigationEvent, NavigationState> {
     on<TabChangedEvent>((event, emit) {
       emit(state.copyWith(currentTabIndex: event.tabIndex));
     });
+    on<UpdateUnreadMessagesCountEvent>((event, emit) {
+      if (state.unreadMessagesCount != event.count) {
+        emit(state.copyWith(unreadMessagesCount: event.count));
+      }
+    });
   }
 }

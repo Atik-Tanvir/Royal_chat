@@ -56,9 +56,9 @@ export interface WithdrawalRecord {
 
 export interface MomentRecord {
   id: string;
-  user_id: string;
-  user_name: string;
-  user_avatar: string;
+  author_id: string;
+  author_name: string;
+  author_avatar: string;
   content: string;
   media_urls: string[];
   likes_count: number;

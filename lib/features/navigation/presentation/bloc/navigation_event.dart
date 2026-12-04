@@ -15,3 +15,12 @@ class TabChangedEvent extends NavigationEvent {
   @override
   List<Object> get props => [tabIndex];
 }
+
+class UpdateUnreadMessagesCountEvent extends NavigationEvent {
+  final int count;
+
+  const UpdateUnreadMessagesCountEvent(this.count);
+
+  @override
+  List<Object> get props => [count];
+}
