@@ -8,6 +8,7 @@ import '../../../../core/services/r2_storage_service.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../moments/presentation/bloc/moments_bloc.dart';
 import '../../../moments/presentation/bloc/moments_event.dart';
+import '../../../moments/presentation/widgets/moment_media_image.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
 
@@ -771,6 +772,24 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
           ),
         ),
         const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _isUploading ? null : _pickAndUploadAvatar,
+          icon: const Icon(Icons.upload_rounded, size: 16, color: AppColors.gemEmerald),
+          label: Text(
+            _isUploading ? 'Uploading Photo...' : 'Upload Photo from Device',
+            style: const TextStyle(
+              color: AppColors.gemEmerald,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          style: OutlinedButton.styleFrom(
+            side: const BorderSide(color: AppColors.gemEmerald, width: 1.2),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          ),
+        ),
+        const SizedBox(height: 10),
         const Text(
           'Choose Royal Preset Avatar',
           style: TextStyle(color: Colors.white54, fontSize: 11),
@@ -799,6 +818,69 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
               );
             },
           ),
+        ),
+        Builder(
+          builder: (context) {
+            final feedPhotos = <String>[];
+            try {
+              final posts = context.watch<MomentsBloc>().state.posts;
+              final myId = AuthSessionManager.currentUserId ?? '';
+              for (final p in posts) {
+                if (p.authorId == myId || myId.isEmpty) {
+                  for (final img in p.imageUrls) {
+                    if ((img.startsWith('http') || img.startsWith('data:image')) &&
+                        !feedPhotos.contains(img)) {
+                      feedPhotos.add(img);
+                    }
+                  }
+                }
+              }
+            } catch (_) {}
+
+            if (feedPhotos.isEmpty) return const SizedBox.shrink();
+
+            return Column(
+              children: [
+                const SizedBox(height: 12),
+                const Text(
+                  'Or Select from My Feed Photos',
+                  style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 54,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    shrinkWrap: true,
+                    itemCount: feedPhotos.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, index) {
+                      final url = feedPhotos[index];
+                      final isSelected = _avatarUrl == url;
+                      return GestureDetector(
+                        onTap: () => setState(() => _avatarUrl = url),
+                        child: Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSelected ? AppColors.gemEmerald : Colors.white24,
+                              width: isSelected ? 2.2 : 1,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: MomentMediaImage(source: url, fit: BoxFit.cover),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ],
     );

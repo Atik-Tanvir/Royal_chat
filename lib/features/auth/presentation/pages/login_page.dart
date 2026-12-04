@@ -13,6 +13,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/wallet_transaction_service.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
 import '../../../navigation/presentation/pages/main_navigation_page.dart';
+import '../../../profile/presentation/pages/profile_setup_page.dart';
 import '../../../profile/domain/entities/wallet_transaction.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../../../profile/presentation/bloc/profile_event.dart';
@@ -30,6 +31,7 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMixin {
   bool _isLoading = false;
+  bool _isNewRegistration = false;
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
 
@@ -450,6 +452,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
           .maybeSingle();
 
       if (existing == null) {
+        _isNewRegistration = true;
         // Enforce strictly 1 new account per device
         final blockReason = await AuthSessionManager.checkDeviceRegistrationAllowed(
           candidateUserId: userId,
@@ -554,10 +557,14 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
 
   void _navigateToHome() {
     if (!mounted) return;
+    final needsOnboarding =
+        _isNewRegistration || !AuthSessionManager.isProfileSetupCompleted;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 600),
-        pageBuilder: (_, __, ___) => const MainNavigationPage(),
+        pageBuilder: (_, __, ___) => needsOnboarding
+            ? const ProfileSetupPage()
+            : const MainNavigationPage(),
         transitionsBuilder: (_, animation, __, child) => FadeTransition(
           opacity: animation,
           child: child,

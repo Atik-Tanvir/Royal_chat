@@ -498,10 +498,40 @@ class _SocialProfilePageState extends State<SocialProfilePage> {
                           ),
                           itemCount: userPhotos.length,
                           itemBuilder: (ctx, idx) => GestureDetector(
-                            onTap: () => _openMediaDialog(ctx, userPhotos[idx]),
-                            child: MomentMediaImage(
-                              source: userPhotos[idx],
-                              borderRadius: BorderRadius.circular(12),
+                            onTap: () => _openMediaDialog(
+                              ctx,
+                              userPhotos[idx],
+                              canSetProfilePic: isMine,
+                              profile: profile,
+                            ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                MomentMediaImage(
+                                  source: userPhotos[idx],
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                if (isMine && profile.avatarUrl == userPhotos[idx])
+                                  Positioned(
+                                    right: 6,
+                                    bottom: 6,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.gemEmerald,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Text(
+                                        'DP',
+                                        style: TextStyle(
+                                          color: Colors.black,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
@@ -704,30 +734,86 @@ class _SocialProfilePageState extends State<SocialProfilePage> {
     );
   }
 
-  void _openMediaDialog(BuildContext context, String url) {
+  void _openMediaDialog(
+    BuildContext context,
+    String url, {
+    bool canSetProfilePic = false,
+    SocialProfileDetails? profile,
+  }) {
     showDialog(
       context: context,
-      builder: (_) => Dialog(
+      builder: (dlgCtx) => Dialog(
         backgroundColor: Colors.transparent,
-        child: Stack(
-          alignment: Alignment.topRight,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: MomentMediaImage(
-                source: url,
-                height: 360,
-                width: 340,
-                fit: BoxFit.contain,
-              ),
+            Stack(
+              alignment: Alignment.topRight,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: MomentMediaImage(
+                    source: url,
+                    height: 360,
+                    width: 340,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                IconButton(
+                  icon: const CircleAvatar(
+                    backgroundColor: Colors.black54,
+                    child: Icon(Icons.close_rounded, color: Colors.white),
+                  ),
+                  onPressed: () => Navigator.pop(dlgCtx),
+                ),
+              ],
             ),
-            IconButton(
-              icon: const CircleAvatar(
-                backgroundColor: Colors.black54,
-                child: Icon(Icons.close_rounded, color: Colors.white),
+            if (canSetProfilePic) ...[
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.gemEmerald,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                ),
+                icon: const Icon(Icons.account_circle_rounded, size: 18),
+                label: const Text(
+                  'Set as Profile Picture',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                ),
+                onPressed: () async {
+                  context.read<ProfileBloc>().add(
+                        UpdateProfileDetailsEvent(avatarUrl: url),
+                      );
+                  if (profile != null) {
+                    context.read<MomentsBloc>().add(
+                          UpdateMySocialProfileEvent(
+                            nickname: profile.nickname,
+                            usernameHandle: profile.usernameHandle,
+                            bio: profile.bio,
+                            location: profile.location,
+                            avatarUrl: url,
+                            coverGradientIndex: profile.coverGradientIndex,
+                            coverImageUrl: profile.coverImageUrl,
+                          ),
+                        );
+                  }
+                  await AuthSessionManager.saveProfileDetails(avatarUrl: url);
+                  if (dlgCtx.mounted) Navigator.pop(dlgCtx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('✅ Profile picture updated from your feed!'),
+                        backgroundColor: AppColors.gemEmerald,
+                      ),
+                    );
+                  }
+                },
               ),
-              onPressed: () => Navigator.pop(context),
-            ),
+            ],
           ],
         ),
       ),
