@@ -62,9 +62,9 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
       nickname: nickname,
       avatarUrl: avatarUrl,
       coverGradientIndex: 0,
-      bio: 'Playing games & sharing daily wins on Gamegala!',
-      location: 'Dhaka, Bangladesh',
-      countryFlag: '🇧🇩',
+      bio: 'Playing games & sharing daily wins on Royal Chat Live!',
+      location: AuthSessionManager.currentUserCountry ?? 'Global',
+      countryFlag: AuthSessionManager.currentUserCountryFlag ?? '🌍',
       level: 15,
       joinedLabel: 'Member since 2026',
       followersCount: 142,
@@ -579,7 +579,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
     await AuthSessionManager.saveSession(
       userId: updatedProfile.userId,
       name: updatedProfile.nickname,
-      email: AuthSessionManager.currentUserEmail ?? 'player@gamegala.app',
+      email: AuthSessionManager.currentUserEmail ?? 'player@royalchatlive.app',
       avatarUrl: updatedProfile.avatarUrl,
     );
 

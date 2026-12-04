@@ -38,7 +38,7 @@ const mockMoments: MomentRecord[] = [
     author_id: 'user_1002',
     author_name: 'Killer Prince',
     author_avatar: 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_mehedi_boss.jpg',
-    content: 'Ready for the PK Battle tonight! Join room #2 at 9 PM sharp! 🔥🏆 #gemgala #pk',
+    content: 'Ready for the PK Battle tonight! Join room #2 at 9 PM sharp! 🔥🏆 #royalchatlive #pk',
     media_urls: ['https://pub-24addd4f2203427489399f391ba11669.r2.dev/banners/pk_battle_arena_stage.jpg'],
     likes_count: 3890,
     comments_count: 164,
@@ -225,7 +225,7 @@ export default function MomentsPage() {
         <div className="w-full h-44 rounded-xl bg-gradient-to-br from-amber-600 via-emerald-800 to-slate-900 flex flex-col items-center justify-center p-3 text-center border border-amber-400/20 mb-3 shadow-inner">
           <Sparkles className="w-8 h-8 text-amber-300 mb-1.5 animate-pulse" />
           <span className="text-xs font-black text-white">{artName}</span>
-          <span className="text-[10px] text-amber-200 mt-0.5">Gamegala Royal Highlight</span>
+          <span className="text-[10px] text-amber-200 mt-0.5">Royal Chat Live Highlight</span>
         </div>
       );
     }
@@ -558,7 +558,7 @@ export default function MomentsPage() {
                           <span className="text-xs font-black text-white">
                             {firstMedia.replace('royal_art://', '').replace(/_/g, ' ').toUpperCase()}
                           </span>
-                          <span className="text-[10px] text-amber-200 mt-0.5">Gamegala Royal Highlight</span>
+                          <span className="text-[10px] text-amber-200 mt-0.5">Royal Chat Live Highlight</span>
                         </div>
                       ) : null}
 

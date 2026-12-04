@@ -362,8 +362,8 @@ class PartyRepositoryImpl implements PartyRepository {
     final currentUserId = AuthSessionManager.currentUserId;
     String hostName = 'Host';
     String hostAvatar = '${R2Config.publicDevUrl}/avatars/host_tania_royal.jpg';
-    String countryFlag = '🇧🇩';
-    String country = 'Bangladesh';
+    String countryFlag = AuthSessionManager.currentUserCountryFlag ?? '🌍';
+    String country = AuthSessionManager.currentUserCountry ?? 'Global';
 
     if (currentUserId != null) {
       try {

@@ -5,7 +5,7 @@ import { MetaPixelProvider } from '../shared/components/MetaPixelProvider';
 
 export const metadata: Metadata = {
   title: 'Royal Chat Live | Master Admin Console',
-  description: 'Clean Architecture Central Control Center for Gamegala / Royal Chat Live',
+  description: 'Central Admin Control Center for Royal Chat Live',
 };
 
 export default function RootLayout({

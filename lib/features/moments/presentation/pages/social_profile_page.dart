@@ -54,7 +54,7 @@ class _SocialProfilePageState extends State<SocialProfilePage> {
     }
 
     final post = widget.fallbackPost;
-    final name = post?.authorName ?? 'Gamegala Player';
+    final name = post?.authorName ?? 'Royal Chat Player';
     final handleClean =
         name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '');
     return SocialProfileDetails(
@@ -65,7 +65,7 @@ class _SocialProfilePageState extends State<SocialProfilePage> {
       location: post?.location ?? 'Bangladesh',
       countryFlag: post?.countryFlag ?? '🇧🇩',
       level: post?.authorLevel ?? 10,
-      bio: 'Community member on Gamegala Moments.',
+      bio: 'Community member on Royal Chat Moments.',
     );
   }
 

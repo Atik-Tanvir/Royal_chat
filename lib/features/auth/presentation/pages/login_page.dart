@@ -43,7 +43,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     _fadeAnim = CurvedAnimation(parent: _animController, curve: Curves.easeOut);
     _animController.forward();
 
-    // Gemgala initial location access prompt upon arriving at Login UI
+    // Royal Chat Live initial location access prompt upon arriving at Login UI
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkAndPromptLocation();
     });
@@ -55,20 +55,20 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final alreadyAsked = prefs.getBool('gemgala_location_prompted') ?? false;
+      final alreadyAsked = prefs.getBool('royalchat_location_prompted') ?? false;
 
       if (!alreadyAsked) {
-        _showGemgalaLocationDialog();
+        _showLocationAccessDialog();
       }
     } catch (e) {
       debugPrint('[LoginPage] Location check error: $e');
     }
   }
 
-  Future<void> _requestLocationPermission() async {
+  Future<Map<String, String>> _requestLocationPermission() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('gemgala_location_prompted', true);
+      await prefs.setBool('royalchat_location_prompted', true);
 
       if (!kIsWeb) {
         final status = await Permission.location.request();
@@ -76,14 +76,17 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
       }
 
       await prefs.setBool('location_granted', true);
-      await prefs.setString('user_country', 'Bangladesh');
-      await prefs.setString('user_country_flag', '🇧🇩');
+      final region = await AuthSessionManager.detectAndSaveDeviceRegion();
+      await prefs.setString('user_country', region['country'] ?? 'Global');
+      await prefs.setString('user_country_flag', region['flag'] ?? '🌍');
+      return region;
     } catch (e) {
       debugPrint('[Permission] Error requesting location: $e');
+      return {'country': 'Global', 'flag': '🌍'};
     }
   }
 
-  void _showGemgalaLocationDialog() {
+  void _showLocationAccessDialog() {
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -138,9 +141,9 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
               ),
               const SizedBox(height: 10),
 
-              // Description matching Gemgala style
+              // Global app description (Royal Chat Live)
               const Text(
-                'Gemgala uses your location to discover nearby party voice rooms, match friends in Bangladesh 🇧🇩, and display your regional flag.',
+                'Royal Chat Live uses your location to discover nearby party rooms, match friends in your region 🌍, and display your regional flag.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white70,
@@ -157,13 +160,15 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
                 child: ElevatedButton.icon(
                   onPressed: () async {
                     Navigator.pop(dlgContext);
-                    await _requestLocationPermission();
+                    final region = await _requestLocationPermission();
+                    final cName = region['country'] ?? 'Global';
+                    final cFlag = region['flag'] ?? '🌍';
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('📍 Location verified: Bangladesh 🇧🇩'),
+                        SnackBar(
+                          content: Text('📍 Location verified: $cName $cFlag'),
                           backgroundColor: AppColors.gemEmerald,
-                          duration: Duration(seconds: 2),
+                          duration: const Duration(seconds: 2),
                         ),
                       );
                     }
@@ -189,7 +194,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
               TextButton(
                 onPressed: () async {
                   final prefs = await SharedPreferences.getInstance();
-                  await prefs.setBool('gemgala_location_prompted', true);
+                  await prefs.setBool('royalchat_location_prompted', true);
                   if (dlgContext.mounted) {
                     Navigator.pop(dlgContext);
                   }
@@ -218,7 +223,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     try {
       const String demoId = 'developer_demo_user';
       const String demoName = 'Shihab & Partner';
-      const String demoEmail = 'dev@gamegala.com';
+      const String demoEmail = 'dev@royalchatlive.com';
       const String demoAvatar = '';
 
       await _syncUserProfile(
@@ -472,8 +477,8 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
           'id': userId,
           'nickname': nickname,
           'avatar_url': avatarUrl,
-          'country': 'Bangladesh',
-          'country_flag': '🇧🇩',
+          'country': AuthSessionManager.currentUserCountry ?? 'Global',
+          'country_flag': AuthSessionManager.currentUserCountryFlag ?? '🌍',
           'gender': '♂ 22',
           'age': 22,
           'level': 1,

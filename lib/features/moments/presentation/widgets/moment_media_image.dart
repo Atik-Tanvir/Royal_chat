@@ -229,7 +229,7 @@ class MomentMediaImage extends StatelessWidget {
   }
 
   static const _RoyalArtSpec _defaultSpec = _RoyalArtSpec(
-    title: 'Gamegala Moment',
+    title: 'Royal Chat Moment',
     subtitle: 'Community Highlight',
     icon: Icons.auto_awesome_rounded,
     colors: [Color(0xFF1B8A5A), Color(0xFF0F4C3A)],

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'supabase_config.dart';
 
@@ -47,8 +48,9 @@ class AuthSessionManager {
       _cachedUserEmail = prefs.getString(_keyUserEmail);
       _cachedUserAvatar = prefs.getString(_keyUserAvatar);
       _cachedUserLanguage = prefs.getString(_keyUserLanguage) ?? 'English';
-      _cachedUserCountry = prefs.getString(_keyUserCountry) ?? 'Bangladesh';
-      _cachedUserCountryFlag = prefs.getString(_keyUserCountryFlag) ?? '🇧🇩';
+      final fallbackRegion = _detectRegionFromLocaleAndTimezone();
+      _cachedUserCountry = prefs.getString(_keyUserCountry) ?? fallbackRegion['country'];
+      _cachedUserCountryFlag = prefs.getString(_keyUserCountryFlag) ?? fallbackRegion['flag'];
       _cachedUserBio = prefs.getString(_keyUserBio) ?? '';
       _cachedProfileSetupCompleted = prefs.getBool(_keyProfileSetupCompleted) ?? false;
       _cachedUserGender = prefs.getString(_keyUserGender) ?? '♂ 20';
@@ -237,8 +239,124 @@ class AuthSessionManager {
   static String? get currentUserEmail => _cachedUserEmail;
   static String? get currentUserAvatar => _cachedUserAvatar;
   static String? get currentUserLanguage => _cachedUserLanguage ?? 'English';
-  static String? get currentUserCountry => _cachedUserCountry ?? 'Bangladesh';
-  static String? get currentUserCountryFlag => _cachedUserCountryFlag ?? '🇧🇩';
+  static String? get currentUserCountry => _cachedUserCountry ?? 'Global';
+  static String? get currentUserCountryFlag => _cachedUserCountryFlag ?? '🌍';
+
+  /// Converts an ISO 3166-1 alpha-2 country code (e.g. "US", "BD", "IN")
+  /// into its regional indicator flag emoji.
+  static String flagEmojiFromCode(String? code) {
+    final c = (code ?? '').trim().toUpperCase();
+    if (c.length != 2) return '🌍';
+    final a = c.codeUnitAt(0);
+    final b = c.codeUnitAt(1);
+    if (a < 65 || a > 90 || b < 65 || b > 90) return '🌍';
+    return String.fromCharCodes([0x1F1E6 + (a - 65), 0x1F1E6 + (b - 65)]);
+  }
+
+  static const Map<String, String> _countryNamesByCode = {
+    'US': 'United States',
+    'GB': 'United Kingdom',
+    'CA': 'Canada',
+    'AU': 'Australia',
+    'IN': 'India',
+    'PK': 'Pakistan',
+    'BD': 'Bangladesh',
+    'AE': 'UAE',
+    'SA': 'Saudi Arabia',
+    'MY': 'Malaysia',
+    'ID': 'Indonesia',
+    'SG': 'Singapore',
+    'PH': 'Philippines',
+    'NP': 'Nepal',
+    'LK': 'Sri Lanka',
+    'TR': 'Turkey',
+    'EG': 'Egypt',
+    'DE': 'Germany',
+    'FR': 'France',
+    'IT': 'Italy',
+    'ES': 'Spain',
+    'BR': 'Brazil',
+    'JP': 'Japan',
+    'KR': 'South Korea',
+    'NG': 'Nigeria',
+    'ZA': 'South Africa',
+  };
+
+  static Map<String, String> _detectRegionFromLocaleAndTimezone() {
+    try {
+      final locale = PlatformDispatcher.instance.locale;
+      final cc = (locale.countryCode ?? '').toUpperCase();
+      if (cc.length == 2 && _countryNamesByCode.containsKey(cc)) {
+        return {
+          'country': _countryNamesByCode[cc]!,
+          'flag': flagEmojiFromCode(cc),
+        };
+      }
+      final offsetMins = DateTime.now().timeZoneOffset.inMinutes;
+      switch (offsetMins) {
+        case 360:
+          return {'country': 'Bangladesh', 'flag': '🇧🇩'};
+        case 330:
+          return {'country': 'India', 'flag': '🇮🇳'};
+        case 300:
+          return {'country': 'Pakistan', 'flag': '🇵🇰'};
+        case 240:
+          return {'country': 'UAE', 'flag': '🇦🇪'};
+        case 180:
+          return {'country': 'Saudi Arabia', 'flag': '🇸🇦'};
+        case 420:
+          return {'country': 'Indonesia', 'flag': '🇮🇩'};
+        case 480:
+          return {'country': 'Malaysia', 'flag': '🇲🇾'};
+        case 540:
+          return {'country': 'Japan', 'flag': '🇯🇵'};
+        case 0:
+          return {'country': 'United Kingdom', 'flag': '🇬🇧'};
+        case -300:
+        case -360:
+        case -420:
+        case -480:
+          return {'country': 'United States', 'flag': '🇺🇸'};
+      }
+    } catch (_) {}
+    return {'country': 'Global', 'flag': '🌍'};
+  }
+
+  /// Dynamically detects the user's current country & regional flag using
+  /// IP geolocation (with device locale/timezone fallback) and saves it.
+  static Future<Map<String, String>> detectAndSaveDeviceRegion() async {
+    Map<String, String> resolved = _detectRegionFromLocaleAndTimezone();
+    try {
+      final resp = await http
+          .get(Uri.parse('https://ipwho.is/'))
+          .timeout(const Duration(milliseconds: 2500));
+      if (resp.statusCode == 200) {
+        final json = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (json['success'] != false) {
+          final country = json['country']?.toString().trim() ?? '';
+          final code = json['country_code']?.toString().trim() ?? '';
+          if (country.isNotEmpty) {
+            resolved = {
+              'country': country,
+              'flag': flagEmojiFromCode(code),
+            };
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[AuthSessionManager] IP geo fallback to locale/tz: $e');
+    }
+
+    _cachedUserCountry = resolved['country'];
+    _cachedUserCountryFlag = resolved['flag'];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyUserCountry, resolved['country']!);
+      await prefs.setString(_keyUserCountryFlag, resolved['flag']!);
+    } catch (_) {}
+
+    return resolved;
+  }
   static String? get currentUserBio => _cachedUserBio ?? '';
   static String? get currentUserGender => _cachedUserGender ?? '♂ 20';
   static int? get currentUserAge => _cachedUserAge ?? 20;

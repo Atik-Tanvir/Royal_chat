@@ -220,7 +220,7 @@ const initialReports: UserReport[] = [
     category: 'Spam / Scam Link',
     incidentLocation: '1-on-1 Direct Message',
     reason: 'Sending phishing URLs claiming free unlimited gold coins.',
-    evidence: 'Pasted link: free-gamegala-coins-gift.xyz in private chat.',
+    evidence: 'Pasted link: free-royalchat-coins-gift.xyz in private chat.',
     reportedAt: '35 mins ago',
     status: 'Pending',
   },

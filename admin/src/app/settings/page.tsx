@@ -40,7 +40,7 @@ export default function SettingsPage() {
     googleLoginEnabled: true,
     emailLoginEnabled: true,
     allowGuestLogin: true,
-    googleClientId: '1092837465-royalgamegala.apps.googleusercontent.com',
+    googleClientId: '1092837465-royalchatlive.apps.googleusercontent.com',
   });
 
   // 2. 1-on-1 Video & Audio Calls Economy

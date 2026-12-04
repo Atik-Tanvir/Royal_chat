@@ -349,7 +349,7 @@ class _CreateMomentPageState extends State<CreateMomentPage> {
   }
 
   void _showTopicSelector() {
-    final topics = ['DailyLife', 'RoyalParty', 'VoiceRoom', 'LuckyRace', 'MusicLive', 'Hangout', 'GameGala'];
+    final topics = ['DailyLife', 'RoyalParty', 'VoiceRoom', 'LuckyRace', 'MusicLive', 'Hangout', 'RoyalChatLive'];
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(

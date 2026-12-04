@@ -422,7 +422,7 @@ export default function WithdrawalsPage() {
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
     const dateStr = new Date().toISOString().split('T')[0];
-    link.setAttribute('download', `gamegala_payouts_${dateStr}.csv`);
+    link.setAttribute('download', `royalchat_payouts_${dateStr}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

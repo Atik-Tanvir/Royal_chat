@@ -160,7 +160,7 @@ class PayoutMethodsService {
       usdExchangeRate: 86.0,
       accountLabel: 'Google Pay Phone / UPI ID',
       accountHint: 'e.g. 9876543210 or name@oksbi',
-      adminReceivingDetails: 'gamegala.pay@oksbi',
+      adminReceivingDetails: 'royalchat.pay@oksbi',
       topUpDesc: 'Instant Google Pay / UPI Transfer',
     ),
     PayoutMethodSpec(
@@ -172,7 +172,7 @@ class PayoutMethodsService {
       usdExchangeRate: 86.0,
       accountLabel: 'PhonePe Phone / UPI ID',
       accountHint: 'e.g. 9876543210 or name@ybl',
-      adminReceivingDetails: 'gamegala.pay@ybl',
+      adminReceivingDetails: 'royalchat.pay@ybl',
       topUpDesc: 'PhonePe UPI Direct Transfer',
     ),
     PayoutMethodSpec(
@@ -184,7 +184,7 @@ class PayoutMethodsService {
       usdExchangeRate: 86.0,
       accountLabel: 'Paytm Wallet / UPI ID',
       accountHint: 'e.g. 9876543210 or name@paytm',
-      adminReceivingDetails: 'gamegala.pay@paytm',
+      adminReceivingDetails: 'royalchat.pay@paytm',
       topUpDesc: 'Paytm Wallet or UPI Transfer',
     ),
     PayoutMethodSpec(
