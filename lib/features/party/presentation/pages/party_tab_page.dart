@@ -998,7 +998,7 @@ class _PartyTabPageState extends State<PartyTabPage> {
     showDialog(
       context: context,
       builder: (ctx) => CreateRoomDialog(
-        onCreate: (title, category) {
+        onCreate: (title, category, startWithVideo) {
           final profile = context.read<ProfileBloc>().state.profile;
           final myName = profile.nickname.isNotEmpty ? profile.nickname : 'Host';
           final myAvatar = profile.avatarUrl.isNotEmpty
@@ -1031,7 +1031,10 @@ class _PartyTabPageState extends State<PartyTabPage> {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => LiveAudioRoomPage(room: newRoom),
+              builder: (_) => LiveAudioRoomPage(
+                room: newRoom,
+                initialVideoMode: startWithVideo,
+              ),
             ),
           );
         },

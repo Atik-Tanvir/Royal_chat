@@ -26,8 +26,13 @@ import '../../../../core/services/wallet_transaction_service.dart';
 
 class LiveAudioRoomPage extends StatefulWidget {
   final PartyRoom room;
+  final bool initialVideoMode;
 
-  const LiveAudioRoomPage({super.key, required this.room});
+  const LiveAudioRoomPage({
+    super.key,
+    required this.room,
+    this.initialVideoMode = false,
+  });
 
   @override
   State<LiveAudioRoomPage> createState() => _LiveAudioRoomPageState();
@@ -37,6 +42,8 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
   late AnimationController _waveController;
   late AnimationController _pulseController;
   bool _isVideoLiveMode = false;
+  int _videoLiveSeconds = 0;
+  Timer? _videoLiveTimer;
   int? _pendingSeatRequestIndex;
   Timer? _seatRequestTimer;
   final LiveKitAudioService _audioService = LiveKitAudioService();
@@ -127,6 +134,11 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       'sender': 'System',
       'text': 'Welcome to ${widget.room.title}! Live WebRTC audio connected.',
     });
+
+    if (widget.initialVideoMode) {
+      _isVideoLiveMode = true;
+      _startVideoLiveTimer();
+    }
 
     _initLiveKit();
     _loadSeatsFromSupabase();
@@ -453,7 +465,12 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       roomId: 'room_${widget.room.id}',
       userId: currentUserId,
       userName: myName,
+      enableVideoOnJoin: _isVideoLiveMode,
     );
+
+    if (_isVideoLiveMode && success) {
+      await _audioService.setCameraEnabled(true);
+    }
 
     if (mounted) {
       setState(() {
@@ -463,11 +480,57 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     }
   }
 
+  void _startVideoLiveTimer() {
+    _videoLiveTimer?.cancel();
+    _videoLiveSeconds = 0;
+    _videoLiveTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_isVideoLiveMode) return;
+      setState(() => _videoLiveSeconds++);
+    });
+  }
+
+  Future<void> _setVideoLiveMode(bool nextMode) async {
+    setState(() => _isVideoLiveMode = nextMode);
+    if (nextMode) {
+      _startVideoLiveTimer();
+    } else {
+      _videoLiveTimer?.cancel();
+      _videoLiveSeconds = 0;
+    }
+
+    await _audioService.setCameraEnabled(nextMode);
+    _roomChannel?.sendBroadcastMessage(
+      event: 'video_mode',
+      payload: {'enabled': nextMode},
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(nextMode
+            ? '📹 Camera Live Mode Active! Streaming audio + HD video feed.'
+            : '🎙️ Switched to Audio Party Room stage.'),
+        backgroundColor: const Color(0xFF0F382A),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    _sendMessage(nextMode
+        ? '📹 Host switched stream to Live HD Video mode!'
+        : '🎙️ Host switched stream to Audio Room mode!');
+  }
+
+  String _formatVideoDuration(int secs) {
+    final m = (secs ~/ 60).toString().padLeft(2, '0');
+    final s = (secs % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
   @override
   void dispose() {
     _waveController.dispose();
     _pulseController.dispose();
     _seatRequestTimer?.cancel();
+    _videoLiveTimer?.cancel();
     _audioService.disconnect();
     if (_roomChannel != null) {
       SupabaseConfig.client.removeChannel(_roomChannel!);
@@ -1622,14 +1685,14 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                 color: Colors.redAccent.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.videocam, color: Colors.white, size: 12),
-                  SizedBox(width: 4),
+                  const Icon(Icons.videocam, color: Colors.white, size: 12),
+                  const SizedBox(width: 4),
                   Text(
-                    'LIVE 1080p',
-                    style: TextStyle(
+                    'LIVE ${_formatVideoDuration(_videoLiveSeconds)} / 05:00',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 10,
                       fontWeight: FontWeight.w900,
@@ -1643,9 +1706,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
             top: 10,
             right: 12,
             child: GestureDetector(
-              onTap: () {
-                setState(() => _isVideoLiveMode = false);
-              },
+              onTap: () => _setVideoLiveMode(false),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
@@ -1851,28 +1912,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
             icon: Icons.videocam_rounded,
             label: _isVideoLiveMode ? '🎙️ Audio Live' : '📹 Video Live',
             color: const Color(0xFF06B6D4),
-            onTap: () async {
-              final nextMode = !_isVideoLiveMode;
-              setState(() => _isVideoLiveMode = nextMode);
-              await _audioService.setCameraEnabled(nextMode);
-              _roomChannel?.sendBroadcastMessage(
-                event: 'video_mode',
-                payload: {'enabled': nextMode},
-              );
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(nextMode
-                      ? '📹 Camera Live Mode Active! Streaming audio + HD video feed.'
-                      : '🎙️ Switched to Audio Party Room stage.'),
-                  backgroundColor: const Color(0xFF0F382A),
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-              _sendMessage(nextMode
-                  ? '📹 Host switched stream to Live HD Video mode!'
-                  : '🎙️ Host switched stream to Audio Room mode!');
-            },
+            onTap: () => _setVideoLiveMode(!_isVideoLiveMode),
           ),
           // 4. Lock/Unlock Seats
           _buildHostToolItem(

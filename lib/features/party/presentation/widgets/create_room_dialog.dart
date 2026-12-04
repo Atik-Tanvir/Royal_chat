@@ -3,7 +3,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 
 class CreateRoomDialog extends StatefulWidget {
-  final Function(String title, String category) onCreate;
+  final Function(String title, String category, bool startWithVideo) onCreate;
 
   const CreateRoomDialog({super.key, required this.onCreate});
 
@@ -14,6 +14,7 @@ class CreateRoomDialog extends StatefulWidget {
 class _CreateRoomDialogState extends State<CreateRoomDialog> {
   final _titleController = TextEditingController(text: 'Party Lounge 🎉');
   String _selectedCategory = 'Chatroom';
+  bool _startWithVideo = false;
 
   final List<String> _categories = [
     'Chatroom',
@@ -55,7 +56,7 @@ class _CreateRoomDialogState extends State<CreateRoomDialog> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Create Audio Room',
+                  'Create Live Room',
                   style: AppTextStyles.titleBold.copyWith(
                     color: AppColors.goldCoin,
                     fontSize: 18,
@@ -114,10 +115,47 @@ class _CreateRoomDialogState extends State<CreateRoomDialog> {
                 );
               }).toList(),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            Text(
+              'Stream Mode',
+              style: AppTextStyles.caption.copyWith(color: Colors.white70),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('🎙️ Voice Party')),
+                    selected: !_startWithVideo,
+                    selectedColor: AppColors.primaryGreen,
+                    backgroundColor: Colors.black26,
+                    labelStyle: TextStyle(
+                      color: !_startWithVideo ? Colors.white : Colors.white70,
+                      fontWeight: !_startWithVideo ? FontWeight.bold : FontWeight.normal,
+                    ),
+                    onSelected: (_) => setState(() => _startWithVideo = false),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('📹 Live Video')),
+                    selected: _startWithVideo,
+                    selectedColor: const Color(0xFF0284C7),
+                    backgroundColor: Colors.black26,
+                    labelStyle: TextStyle(
+                      color: _startWithVideo ? Colors.white : Colors.white70,
+                      fontWeight: _startWithVideo ? FontWeight.bold : FontWeight.normal,
+                    ),
+                    onSelected: (_) => setState(() => _startWithVideo = true),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.accentOrange,
+                backgroundColor: _startWithVideo ? const Color(0xFF0284C7) : AppColors.accentOrange,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -127,11 +165,11 @@ class _CreateRoomDialogState extends State<CreateRoomDialog> {
                 final title = _titleController.text.trim();
                 if (title.isNotEmpty) {
                   Navigator.pop(context);
-                  widget.onCreate(title, _selectedCategory);
+                  widget.onCreate(title, _selectedCategory, _startWithVideo);
                 }
               },
               child: Text(
-                'Start Live Party',
+                _startWithVideo ? 'Start Live Video' : 'Start Live Party',
                 style: AppTextStyles.titleBold.copyWith(color: Colors.white),
               ),
             ),
