@@ -428,6 +428,15 @@ class PartyRepositoryImpl implements PartyRepository {
       });
 
       await SupabaseConfig.client.from('room_seats').insert(seatsData);
+
+      // Broadcast live alert so followers and nearby users see the newly opened room
+      await SupabaseConfig.client.from('system_messages').insert({
+        'title': '🔴 $hostName started a live room: $title',
+        'content':
+            '{"room_id":"${newRoom.id}","host_id":"${currentUserId ?? 'developer_demo_user'}","host_name":"$hostName","category":"$category"}',
+        'type': 'room_live_alert',
+        'is_read': false,
+      });
     } catch (e) {
       debugPrint('[PartyRepository] Supabase insert error: $e');
     }

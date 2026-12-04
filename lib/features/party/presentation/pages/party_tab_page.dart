@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/r2_config.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 import '../../../../core/widgets/currency_badge.dart';
+import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/gemgala_background.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
+import '../../../chat/domain/entities/chat_item.dart';
+import '../../../chat/presentation/pages/conversation_page.dart';
+import '../../../moments/presentation/bloc/moments_bloc.dart';
+import '../../../moments/presentation/bloc/moments_event.dart';
 import '../bloc/party_bloc.dart';
 import '../bloc/party_event.dart';
 import '../bloc/party_state.dart';
@@ -38,11 +45,115 @@ class _PartyTabPageState extends State<PartyTabPage> {
   String _selectedLanguage = 'All';
   String _selectedRegion = 'All';
   Map<String, dynamic>? _activeBanner;
+  bool _isLocationGranted = false;
+  bool _nearbyOnly = false;
+  List<Map<String, String>> _nearbyFriends = [];
 
   @override
   void initState() {
     super.initState();
     _loadLiveBanner();
+    _loadNearbyDiscovery();
+  }
+
+  Future<void> _loadNearbyDiscovery() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final granted = prefs.getBool('location_granted') ?? false;
+      if (mounted) {
+        setState(() {
+          _isLocationGranted = granted;
+          _nearbyOnly = granted;
+        });
+      }
+      final myId = AuthSessionManager.currentUserId ?? '';
+      final myCountry = (AuthSessionManager.currentUserCountry ?? '').toLowerCase();
+      final rows = await SupabaseConfig.client
+          .from('profiles')
+          .select('id, nickname, avatar_url, country, country_flag, is_online')
+          .limit(15);
+      final list = (rows as List)
+          .map((r) => Map<String, dynamic>.from(r))
+          .where((r) => (r['id']?.toString() ?? '') != myId)
+          .map((r) => {
+                'id': r['id']?.toString() ?? '',
+                'name': r['nickname']?.toString() ?? 'Player',
+                'avatar': r['avatar_url']?.toString() ?? '',
+                'country': r['country']?.toString() ?? 'Global',
+                'flag': r['country_flag']?.toString() ?? '🌍',
+                'isNearby': ((r['country']?.toString() ?? '').toLowerCase() == myCountry).toString(),
+              })
+          .toList();
+      list.sort((a, b) => (b['isNearby'] == 'true' ? 1 : 0).compareTo(a['isNearby'] == 'true' ? 1 : 0));
+      if (mounted) {
+        setState(() => _nearbyFriends = list);
+      }
+    } catch (_) {}
+  }
+
+  void _promptEnableLiveLocation(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (dlgContext) => Dialog(
+        backgroundColor: const Color(0xFF09261E),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: AppColors.gemEmerald, width: 1.5),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.location_on_rounded, color: AppColors.goldCoin, size: 44),
+              const SizedBox(height: 14),
+              const Text(
+                'Share Your Live Location',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Share your live location to discover active nearby party voice rooms and get friend suggestions near you.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.gemEmerald,
+                    foregroundColor: Colors.black,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () async {
+                    Navigator.pop(dlgContext);
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.setBool('location_granted', true);
+                    await AuthSessionManager.detectAndSaveDeviceRegion();
+                    await _loadNearbyDiscovery();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('📍 Live location enabled — showing nearby party rooms & friends!'),
+                        backgroundColor: AppColors.gemEmerald,
+                      ),
+                    );
+                  },
+                  child: const Text('Allow', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dlgContext),
+                child: const Text('Not Now', style: TextStyle(color: Colors.white54)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadLiveBanner() async {
@@ -586,10 +697,142 @@ class _PartyTabPageState extends State<PartyTabPage> {
                           icon: Icons.language,
                         ),
                       ),
+                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: () {
+                          if (!_isLocationGranted) {
+                            _promptEnableLiveLocation(context);
+                          } else {
+                            setState(() => _nearbyOnly = !_nearbyOnly);
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _nearbyOnly && _isLocationGranted
+                                ? AppColors.gemEmerald.withValues(alpha: 0.25)
+                                : AppColors.primaryGreen.withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: _nearbyOnly && _isLocationGranted
+                                  ? AppColors.gemEmerald
+                                  : Colors.white.withValues(alpha: 0.15),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.my_location_rounded,
+                                size: 14,
+                                color: _isLocationGranted ? AppColors.gemEmerald : AppColors.goldCoin,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                _isLocationGranted ? 'Nearby' : 'Enable Nearby',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
+
+              // Nearby Suggested Friends Strip (visible when Live Location is Allowed)
+              if (_isLocationGranted && _nearbyFriends.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Container(
+                    margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryGreen.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.gemEmerald.withValues(alpha: 0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.near_me_rounded, color: AppColors.gemEmerald, size: 15),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Nearby Suggested Friends',
+                                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '${_nearbyFriends.length} active',
+                              style: const TextStyle(color: AppColors.gemEmerald, fontSize: 10, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 68,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _nearbyFriends.length.clamp(0, 10),
+                            separatorBuilder: (_, __) => const SizedBox(width: 12),
+                            itemBuilder: (context, idx) {
+                              final f = _nearbyFriends[idx];
+                              return GestureDetector(
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ConversationPage(
+                                        chat: ChatItem(
+                                          id: 'dm_${f['id']}',
+                                          title: f['name'] ?? 'Friend',
+                                          subtitle: 'Nearby friend suggestion',
+                                          timestamp: 'Now',
+                                          unreadCount: 0,
+                                          type: ChatType.direct,
+                                          avatarUrl: f['avatar'],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: SizedBox(
+                                  width: 56,
+                                  child: Column(
+                                    children: [
+                                      CustomAvatar(
+                                        imageUrl: f['avatar'] ?? '',
+                                        fallbackName: f['name'] ?? 'U',
+                                        radius: 20,
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        f['name'] ?? 'User',
+                                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
 
               // Category Horizontal Icon Row (Only shown when Party sub-tab is active)
               SliverToBoxAdapter(
@@ -646,6 +889,12 @@ class _PartyTabPageState extends State<PartyTabPage> {
                     }
                     if (state.selectedSubTab == 'Top') {
                       displayRooms.sort((a, b) => b.onlineCount.compareTo(a.onlineCount));
+                    } else if (_nearbyOnly && _isLocationGranted) {
+                      final myFlag = AuthSessionManager.currentUserCountryFlag ?? '';
+                      if (myFlag.isNotEmpty) {
+                        displayRooms.sort((a, b) =>
+                            (b.countryFlag == myFlag ? 1 : 0).compareTo(a.countryFlag == myFlag ? 1 : 0));
+                      }
                     }
 
                     if (displayRooms.isEmpty) {
@@ -740,6 +989,12 @@ class _PartyTabPageState extends State<PartyTabPage> {
                   }
                   if (state.selectedSubTab == 'Top') {
                     baseRooms.sort((a, b) => b.onlineCount.compareTo(a.onlineCount));
+                  } else if (_nearbyOnly && _isLocationGranted) {
+                    final myFlag = AuthSessionManager.currentUserCountryFlag ?? '';
+                    if (myFlag.isNotEmpty) {
+                      baseRooms.sort((a, b) =>
+                          (b.countryFlag == myFlag ? 1 : 0).compareTo(a.countryFlag == myFlag ? 1 : 0));
+                    }
                   }
 
                   final luckyNumberRooms = baseRooms.where((r) => r.category == 'Lucky Number').toList();
@@ -1024,6 +1279,18 @@ class _PartyTabPageState extends State<PartyTabPage> {
                   title: newRoom.title,
                   category: newRoom.category,
                   roomId: roomId,
+                ),
+              );
+
+          // Automatically promote new Live Room into 24h Stories so followers can join with 1 tap
+          context.read<MomentsBloc>().add(
+                CreateStoryEvent(
+                  caption: '🔴 LIVE now in "${newRoom.title}" — tap to join stage!',
+                  bgGradientIndex: 1,
+                  roomId: roomId,
+                  roomTitle: newRoom.title,
+                  roomCategory: newRoom.category,
+                  roomOnlineCount: 1,
                 ),
               );
 

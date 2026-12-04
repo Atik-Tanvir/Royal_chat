@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -483,25 +484,39 @@ class _AddFriendOrStartChatSheetState
 
   Future<void> _loadLiveProfiles() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final locationGranted = prefs.getBool('location_granted') ?? false;
+      final myCountry = (AuthSessionManager.currentUserCountry ?? '').toLowerCase();
       final rows = await SupabaseConfig.client
           .from('profiles')
-          .select('id, nickname, username_handle, avatar_url, country_flag, bio')
+          .select('id, nickname, username_handle, avatar_url, country, country_flag, bio')
           .limit(20);
       final myId = AuthSessionManager.currentUserId ?? '';
       final list = (rows as List)
           .map((r) => Map<String, dynamic>.from(r))
           .where((r) => (r['id']?.toString() ?? '') != myId)
-          .map((r) => {
-                'id': r['id']?.toString() ?? '',
-                'name': r['nickname']?.toString() ?? 'Player',
-                'handle': r['username_handle']?.toString() ?? '@royal_user',
-                'avatar': r['avatar_url']?.toString() ?? 'royal_avatar://RC:1F7A52',
-                'flag': r['country_flag']?.toString() ?? '🇧🇩',
-                'status': (r['bio']?.toString().isNotEmpty ?? false)
-                    ? r['bio'].toString()
-                    : 'Active in Royal Chat Live',
-              })
+          .map((r) {
+            final isNearby = locationGranted &&
+                myCountry.isNotEmpty &&
+                (r['country']?.toString().toLowerCase() ?? '') == myCountry;
+            return {
+              'id': r['id']?.toString() ?? '',
+              'name': r['nickname']?.toString() ?? 'Player',
+              'handle': r['username_handle']?.toString() ?? '@royal_user',
+              'avatar': r['avatar_url']?.toString() ?? 'royal_avatar://RC:1F7A52',
+              'flag': r['country_flag']?.toString() ?? '🌍',
+              'status': isNearby
+                  ? '📍 Nearby Active Friend'
+                  : ((r['bio']?.toString().isNotEmpty ?? false)
+                      ? r['bio'].toString()
+                      : 'Active in Royal Chat Live'),
+              'isNearby': isNearby.toString(),
+            };
+          })
           .toList();
+      if (locationGranted) {
+        list.sort((a, b) => (b['isNearby'] == 'true' ? 1 : 0).compareTo(a['isNearby'] == 'true' ? 1 : 0));
+      }
       if (mounted && list.isNotEmpty) {
         setState(() => _liveUsers = list);
       }

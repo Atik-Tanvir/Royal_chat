@@ -132,7 +132,8 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
 
               // Title
               const Text(
-                'Allow Location Access',
+                'Share Your Live Location',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 19,
@@ -141,9 +142,9 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
               ),
               const SizedBox(height: 10),
 
-              // Global app description (Royal Chat Live)
+              // Clean description without country name or flag
               const Text(
-                'Royal Chat Live uses your location to discover nearby party rooms, match friends in your region 🌍, and display your regional flag.',
+                'Share your live location to discover active nearby party voice rooms and get friend suggestions near you.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white70,
@@ -153,29 +154,27 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
               ),
               const SizedBox(height: 22),
 
-              // Primary "Allow Location Access" button
+              // Primary "Allow" button
               SizedBox(
                 width: double.infinity,
                 height: 46,
                 child: ElevatedButton.icon(
                   onPressed: () async {
                     Navigator.pop(dlgContext);
-                    final region = await _requestLocationPermission();
-                    final cName = region['country'] ?? 'Global';
-                    final cFlag = region['flag'] ?? '🌍';
+                    await _requestLocationPermission();
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('📍 Location verified: $cName $cFlag'),
+                        const SnackBar(
+                          content: Text('📍 Live location enabled — nearby rooms & friends unlocked!'),
                           backgroundColor: AppColors.gemEmerald,
-                          duration: const Duration(seconds: 2),
+                          duration: Duration(seconds: 2),
                         ),
                       );
                     }
                   },
-                  icon: const Icon(Icons.check_circle_rounded, size: 20),
+                  icon: const Icon(Icons.my_location_rounded, size: 20),
                   label: const Text(
-                    'Allow Location Access',
+                    'Allow',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   style: ElevatedButton.styleFrom(
@@ -190,7 +189,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
               ),
               const SizedBox(height: 8),
 
-              // "Maybe Later" button
+              // "Not Now" button
               TextButton(
                 onPressed: () async {
                   final prefs = await SharedPreferences.getInstance();
@@ -200,7 +199,7 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
                   }
                 },
                 child: const Text(
-                  'Maybe Later',
+                  'Not Now',
                   style: TextStyle(color: Colors.white54, fontSize: 13),
                 ),
               ),
