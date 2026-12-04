@@ -887,7 +887,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               ),
               icon: const Icon(Icons.send_rounded, size: 18),
               label: const Text(
-                'Request Seat from Host (হোস্টকে রিকোয়েস্ট পাঠান)',
+                'Request Seat from Host',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
               onPressed: () {
@@ -905,7 +905,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               ),
               icon: const Icon(Icons.flash_on_rounded, size: 18),
               label: const Text(
-                'Join Seat Directly (সরাসরি সিটে বসুন)',
+                'Join Seat Directly',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
               onPressed: () {
@@ -1028,7 +1028,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                 child: Icon(Icons.videocam_rounded, color: Colors.white, size: 20),
               ),
               title: const Text(
-                'Request Video Co-Host (ভিডিও লাইভে ওঠার আবেদন)',
+                'Request Video Co-Host',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
               ),
               subtitle: const Text(
@@ -1053,7 +1053,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                 child: Icon(Icons.mic_rounded, color: Colors.white, size: 20),
               ),
               title: const Text(
-                'Request Audio Stage Co-Host (অডিও স্টেজে যোগ দিন)',
+                'Request Audio Stage Co-Host',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
               ),
               subtitle: const Text(
@@ -1078,7 +1078,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                 child: Icon(Icons.sports_kabaddi_rounded, color: Colors.white, size: 20),
               ),
               title: const Text(
-                'Challenge to 1v1 PK Duel (পিকে ব্যাটল চ্যালেঞ্জ)',
+                'Challenge to 1v1 PK Duel',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
               ),
               subtitle: const Text(
@@ -1245,7 +1245,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               ),
               tileColor: AppColors.goldCoin.withValues(alpha: 0.12),
               leading: const Text('📢', style: TextStyle(fontSize: 26)),
-              title: const Text('Invite Room to Play Game (গেমে রিকোয়েস্ট পাঠান)', style: TextStyle(color: AppColors.goldCoin, fontWeight: FontWeight.bold, fontSize: 13)),
+              title: const Text('Invite Room to Play Game', style: TextStyle(color: AppColors.goldCoin, fontWeight: FontWeight.bold, fontSize: 13)),
               subtitle: const Text('Broadcast game invitation to everyone in the room', style: TextStyle(color: Colors.white70, fontSize: 11)),
               trailing: const Icon(Icons.send_rounded, color: AppColors.goldCoin, size: 20),
               onTap: () {

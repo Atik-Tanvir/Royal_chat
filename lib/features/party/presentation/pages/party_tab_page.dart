@@ -68,11 +68,11 @@ class _PartyTabPageState extends State<PartyTabPage> {
     final languages = [
       {'name': 'All', 'label': 'All Languages', 'flag': '🌐'},
       {'name': 'English', 'label': 'English', 'flag': '🇺🇸'},
-      {'name': 'বাংলা', 'label': 'বাংলা (Bangla)', 'flag': '🇧🇩'},
-      {'name': 'العربية', 'label': 'العربية (Arabic)', 'flag': '🇸🇦'},
-      {'name': 'हिन्दी', 'label': 'हिन्दी (Hindi)', 'flag': '🇮🇳'},
-      {'name': 'اردو', 'label': 'اردو (Urdu)', 'flag': '🇵🇰'},
-      {'name': 'Bahasa', 'label': 'Bahasa Indonesia', 'flag': '🇮🇩'},
+      {'name': 'Bangla', 'label': 'Bangla', 'flag': '🇧🇩'},
+      {'name': 'Arabic', 'label': 'Arabic', 'flag': '🇸🇦'},
+      {'name': 'Hindi', 'label': 'Hindi', 'flag': '🇮🇳'},
+      {'name': 'Urdu', 'label': 'Urdu', 'flag': '🇵🇰'},
+      {'name': 'Bahasa', 'label': 'Indonesian', 'flag': '🇮🇩'},
     ];
 
     showModalBottomSheet(
@@ -639,9 +639,9 @@ class _PartyTabPageState extends State<PartyTabPage> {
                       final lang = _selectedLanguage.toLowerCase();
                       final byLang = displayRooms.where((r) =>
                           r.title.toLowerCase().contains(lang) ||
-                          (lang == 'বাংলা' && r.countryFlag == '🇧🇩') ||
-                          (lang == 'हिन्दी' && r.countryFlag == '🇮🇳') ||
-                          (lang == 'اردو' && r.countryFlag == '🇵🇰')).toList();
+                          (lang == 'bangla' && r.countryFlag == '🇧🇩') ||
+                          (lang == 'hindi' && r.countryFlag == '🇮🇳') ||
+                          (lang == 'urdu' && r.countryFlag == '🇵🇰')).toList();
                       if (byLang.isNotEmpty) displayRooms = byLang;
                     }
                     if (state.selectedSubTab == 'Top') {
@@ -733,9 +733,9 @@ class _PartyTabPageState extends State<PartyTabPage> {
                     final lang = _selectedLanguage.toLowerCase();
                     final byLang = baseRooms.where((r) =>
                         r.title.toLowerCase().contains(lang) ||
-                        (lang == 'বাংলা' && r.countryFlag == '🇧🇩') ||
-                        (lang == 'हिन्दी' && r.countryFlag == '🇮🇳') ||
-                        (lang == 'اردو' && r.countryFlag == '🇵🇰')).toList();
+                        (lang == 'bangla' && r.countryFlag == '🇧🇩') ||
+                        (lang == 'hindi' && r.countryFlag == '🇮🇳') ||
+                        (lang == 'urdu' && r.countryFlag == '🇵🇰')).toList();
                     if (byLang.isNotEmpty) baseRooms = byLang;
                   }
                   if (state.selectedSubTab == 'Top') {

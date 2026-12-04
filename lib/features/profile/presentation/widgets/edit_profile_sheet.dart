@@ -52,15 +52,15 @@ class EditProfileSheet extends StatefulWidget {
   ];
 
   static const List<Map<String, String>> supportedLanguages = [
-    {'name': 'English', 'native': 'English', 'flag': '🇬🇧'},
-    {'name': 'Bengali', 'native': 'বাংলা', 'flag': '🇧🇩'},
-    {'name': 'Hindi', 'native': 'हिन्दी', 'flag': '🇮🇳'},
-    {'name': 'Arabic', 'native': 'العربية', 'flag': '🇸🇦'},
-    {'name': 'Urdu', 'native': 'اردو', 'flag': '🇵🇰'},
-    {'name': 'Spanish', 'native': 'Español', 'flag': '🇪🇸'},
-    {'name': 'French', 'native': 'Français', 'flag': '🇫🇷'},
-    {'name': 'Malay', 'native': 'Bahasa Melayu', 'flag': '🇲🇾'},
-    {'name': 'Indonesian', 'native': 'Bahasa Indonesia', 'flag': '🇮🇩'},
+    {'name': 'English', 'native': 'English (Global)', 'flag': '🇬🇧'},
+    {'name': 'Bengali', 'native': 'Bangla', 'flag': '🇧🇩'},
+    {'name': 'Hindi', 'native': 'Hindi', 'flag': '🇮🇳'},
+    {'name': 'Arabic', 'native': 'Arabic', 'flag': '🇸🇦'},
+    {'name': 'Urdu', 'native': 'Urdu', 'flag': '🇵🇰'},
+    {'name': 'Spanish', 'native': 'Spanish', 'flag': '🇪🇸'},
+    {'name': 'French', 'native': 'French', 'flag': '🇫🇷'},
+    {'name': 'Malay', 'native': 'Malay', 'flag': '🇲🇾'},
+    {'name': 'Indonesian', 'native': 'Indonesian', 'flag': '🇮🇩'},
   ];
 
   static List<String> get presetAvatars => [
