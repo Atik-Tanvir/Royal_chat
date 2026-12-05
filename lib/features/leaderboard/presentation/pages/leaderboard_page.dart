@@ -425,7 +425,7 @@ class _LeaderboardViewState extends State<_LeaderboardView> {
               ),
               const SizedBox(height: 2),
               Text(
-                '≈\$${entry.usdEquivalent.toStringAsFixed(0)}',
+                '≈\$${entry.usdEquivalent.toStringAsFixed(entry.usdEquivalent >= 10 ? 0 : 2)}',
                 style: const TextStyle(
                   color: Color(0xFF94A3B8),
                   fontSize: 11,

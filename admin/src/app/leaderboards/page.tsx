@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../shared/lib/supabase';
 import { formatCoins, formatUSD } from '../../shared/lib/utils';
+import { DIAMONDS_PER_USD, RED_COINS_PER_USD } from '../../shared/lib/currency';
 import {
   Trophy,
 } from 'lucide-react';
@@ -45,8 +46,15 @@ export default function LeaderboardsPage() {
           .limit(30);
 
         if (profileData && profileData.length > 0) {
+          const normalizedType = activeType.toLowerCase();
           const mapped: LeaderboardUser[] = profileData.map((p: any, idx: number) => {
             const rawScore = Number(p[sortColumn]) || 0;
+            const usdEquivalent =
+              normalizedType === 'charm'
+                ? Number((rawScore / DIAMONDS_PER_USD).toFixed(2))
+                : normalizedType === 'invitation'
+                ? rawScore
+                : Number((rawScore / RED_COINS_PER_USD).toFixed(2));
             return {
               rank: idx + 1,
               userId: p.id,
@@ -59,7 +67,7 @@ export default function LeaderboardsPage() {
               gender: p.gender || '♂ 22',
               level: Number(p.level) || 1,
               score: rawScore,
-              usdEquivalent: Math.round(rawScore / 1000),
+              usdEquivalent,
               type: activeType,
               isAnonymous: false,
             };
@@ -83,8 +91,8 @@ export default function LeaderboardsPage() {
       country: 'Saudi Arabia',
       gender: '♂ 27',
       level: 9,
-      score: 280810000,
-      usdEquivalent: 561,
+      score: 280800000,
+      usdEquivalent: 312,
       type: 'Wealth',
       isAnonymous: false,
     },
@@ -97,8 +105,8 @@ export default function LeaderboardsPage() {
       country: 'Pakistan',
       gender: '♂ 20',
       level: 3,
-      score: 189650000,
-      usdEquivalent: 379,
+      score: 189900000,
+      usdEquivalent: 211,
       type: 'Wealth',
       isAnonymous: false,
     },
@@ -111,8 +119,8 @@ export default function LeaderboardsPage() {
       country: 'Pakistan',
       gender: '♀ 19',
       level: 3,
-      score: 186480000,
-      usdEquivalent: 372,
+      score: 186300000,
+      usdEquivalent: 207,
       type: 'Wealth',
       isAnonymous: false,
     },
@@ -125,8 +133,8 @@ export default function LeaderboardsPage() {
       country: 'United States',
       gender: '♂ 19',
       level: 3,
-      score: 184070000,
-      usdEquivalent: 368,
+      score: 184500000,
+      usdEquivalent: 205,
       type: 'Wealth',
       isAnonymous: false,
     },
@@ -139,7 +147,7 @@ export default function LeaderboardsPage() {
       country: 'Bangladesh',
       gender: '♀ 21',
       level: 6,
-      score: 1450000,
+      score: 290,
       usdEquivalent: 290,
       type: 'Invitation',
       isAnonymous: false,

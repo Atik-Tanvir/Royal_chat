@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
+import '../../../../core/constants/currency_constants.dart';
 import '../../domain/entities/leaderboard_entry.dart';
 import 'leaderboard_event.dart';
 import 'leaderboard_state.dart';
@@ -110,6 +111,15 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
               ? row['nickname'] as String
               : 'Royal User';
 
+          final double usdEquivalent;
+          if (isCharm) {
+            usdEquivalent = CurrencyConstants.diamondsToUsd(score);
+          } else if (isInvitation) {
+            usdEquivalent = score * 1.0;
+          } else {
+            usdEquivalent = CurrencyConstants.redCoinsToUsd(score);
+          }
+
           return LeaderboardEntry(
             rank: rank,
             username: userName,
@@ -121,7 +131,7 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
             amount: score,
             amountFormatted: formatted,
             isGems: isCharm,
-            usdEquivalent: score * 0.0001,
+            usdEquivalent: usdEquivalent,
             avatarUrl: (row['avatar_url'] as String?)?.isNotEmpty == true
                 ? row['avatar_url'] as String
                 : null,

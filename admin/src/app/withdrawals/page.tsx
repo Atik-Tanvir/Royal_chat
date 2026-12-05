@@ -38,7 +38,7 @@ const mockWithdrawals: WithdrawalRecord[] = [
     gateway: 'bKash',
     account_number: '01712345678 [Name: Nusrat Jahan]',
     amount: 15.0,
-    gems: 15000,
+    gems: 150000,
     status: 'Pending',
     created_at: new Date().toISOString(),
   },
@@ -50,7 +50,7 @@ const mockWithdrawals: WithdrawalRecord[] = [
     gateway: 'Google Pay',
     account_number: 'arjun.verma@okhdfcbank [Name: Arjun Verma]',
     amount: 25.0,
-    gems: 25000,
+    gems: 250000,
     status: 'Pending',
     created_at: new Date(Date.now() - 1800000).toISOString(),
   },
@@ -62,7 +62,7 @@ const mockWithdrawals: WithdrawalRecord[] = [
     gateway: 'Nagad',
     account_number: '01987654321 [Name: Mehedi Hasan]',
     amount: 10.0,
-    gems: 10000,
+    gems: 100000,
     status: 'Pending',
     created_at: new Date(Date.now() - 3600000).toISOString(),
   },
@@ -74,7 +74,7 @@ const mockWithdrawals: WithdrawalRecord[] = [
     gateway: 'PhonePe',
     account_number: '9876543210@ybl [Name: Pooja Sharma]',
     amount: 50.0,
-    gems: 50000,
+    gems: 500000,
     status: 'Approved',
     transaction_id: 'UPI_9823487192',
     admin_note: 'Paid via PhonePe Business',
@@ -88,7 +88,7 @@ const mockWithdrawals: WithdrawalRecord[] = [
     gateway: 'bKash',
     account_number: '01712345678 [Name: Same Number Fraud]',
     amount: 8.0,
-    gems: 8000,
+    gems: 80000,
     status: 'Pending',
     created_at: new Date(Date.now() - 900000).toISOString(),
   },
@@ -100,7 +100,7 @@ const mockWithdrawals: WithdrawalRecord[] = [
     gateway: 'Nagad',
     account_number: '012345 [Name: Short Number]',
     amount: 2.0,
-    gems: 2000,
+    gems: 20000,
     status: 'Pending',
     created_at: new Date(Date.now() - 1200000).toISOString(),
   },
@@ -438,7 +438,7 @@ export default function WithdrawalsPage() {
             <span>Payout Requests & Fraud Protection</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Manual Admin payouts: bKash, Nagad, Binance (BEP20), Rocket, Epay, Google Pay, PhonePe, Paytm, PKR Bank Transfer &amp; Easypaisa • Min $5.00 USD
+            Manual Admin payouts: bKash, Nagad, Binance (BEP20), Rocket, Epay, Google Pay, PhonePe, Paytm, PKR Bank Transfer &amp; Easypaisa • Min $5.00 USD (50,000 💎)
           </p>
         </div>
 
@@ -515,7 +515,7 @@ export default function WithdrawalsPage() {
           </div>
           <div className="p-2 rounded-lg bg-black/30 border border-white/5">
             <strong className="text-amber-300">3. Gem-to-USD &amp; Format (+40/+35)</strong>
-            <p className="text-[10px] text-slate-400 mt-0.5">Verifies <code className="text-cyan-300">1,000 gems = $1</code> &amp; valid wallet regex.</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">Verifies <code className="text-cyan-300">10,000 💎 = $1 (900K Red Coins)</code> &amp; valid wallet regex.</p>
           </div>
           <div className="p-2 rounded-lg bg-black/30 border border-white/5">
             <strong className="text-cyan-300">4. Threshold &amp; Velocity (+40/+25)</strong>

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../../core/constants/currency_constants.dart';
 import '../../../../core/widgets/royal_coin_icon.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
@@ -28,26 +29,27 @@ class DiamondConversionSheet extends StatefulWidget {
 class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
   final TextEditingController _customCoinsController = TextEditingController();
   final TextEditingController _customGemsController = TextEditingController();
-  late int _activeTab; // 0 = Coins -> Diamonds, 1 = Diamonds -> Coins
+  late int _activeTab; // 0 = Red Coins -> Diamonds, 1 = Diamonds -> Red Coins
   int _selectedCoinPresetIndex = 0;
   int _selectedGemPresetIndex = 0;
 
-  // Coins -> Diamonds presets (10 Coins = 1 Diamond)
+  // Red Coins -> Diamonds presets (90 Red Coins = 1 Diamond)
   final List<Map<String, dynamic>> _coinToGemPresets = const [
-    {'coins': 1000.0, 'gems': 100.0, 'label': '1,000', 'gemLabel': '100'},
-    {'coins': 5000.0, 'gems': 500.0, 'label': '5,000', 'gemLabel': '500'},
-    {'coins': 10000.0, 'gems': 1000.0, 'label': '10,000', 'gemLabel': '1,000'},
-    {'coins': 50000.0, 'gems': 5000.0, 'label': '50,000', 'gemLabel': '5,000'},
-    {'coins': 100000.0, 'gems': 10000.0, 'label': '100,000', 'gemLabel': '10,000'},
+    {'coins': 9000.0, 'gems': 100.0, 'label': '9,000', 'gemLabel': '100', 'usd': ''},
+    {'coins': 45000.0, 'gems': 500.0, 'label': '45,000', 'gemLabel': '500', 'usd': ''},
+    {'coins': 90000.0, 'gems': 1000.0, 'label': '90,000', 'gemLabel': '1,000', 'usd': ''},
+    {'coins': 450000.0, 'gems': 5000.0, 'label': '450,000', 'gemLabel': '5,000', 'usd': ''},
+    {'coins': 900000.0, 'gems': 10000.0, 'label': '900,000', 'gemLabel': '10,000', 'usd': '\$1.00'},
+    {'coins': 4500000.0, 'gems': 50000.0, 'label': '4,500,000', 'gemLabel': '50,000', 'usd': '\$5.00'},
   ];
 
-  // Diamonds -> Coins presets (preserved with bonuses)
+  // Diamonds -> Red Coins presets (1 Diamond = 90 Red Coins)
   final List<Map<String, dynamic>> _gemToCoinPresets = const [
-    {'gems': 500.0, 'coins': 5000.0, 'bonus': ''},
-    {'gems': 1000.0, 'coins': 10000.0, 'bonus': ''},
-    {'gems': 2500.0, 'coins': 26000.0, 'bonus': '+1,000 Bonus'},
-    {'gems': 5000.0, 'coins': 55000.0, 'bonus': '+5,000 Bonus'},
-    {'gems': 10000.0, 'coins': 115000.0, 'bonus': '+15,000 Bonus'},
+    {'gems': 500.0, 'coins': 45000.0, 'label': '500', 'coinLabel': '45,000', 'usd': ''},
+    {'gems': 1000.0, 'coins': 90000.0, 'label': '1,000', 'coinLabel': '90,000', 'usd': ''},
+    {'gems': 5000.0, 'coins': 450000.0, 'label': '5,000', 'coinLabel': '450,000', 'usd': ''},
+    {'gems': 10000.0, 'coins': 900000.0, 'label': '10,000', 'coinLabel': '900,000', 'usd': '\$1.00'},
+    {'gems': 50000.0, 'coins': 4500000.0, 'label': '50,000', 'coinLabel': '4,500,000', 'usd': '\$5.00'},
   ];
 
   @override
@@ -71,24 +73,25 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
         final currentGems = state.profile.gemBalance;
         final isCoinsToDiamonds = _activeTab == 0;
 
-        // Tab 0 calculation
+        // Tab 0 calculation (90 Red Coins = 1 Diamond)
         final selectedCoinPreset = _coinToGemPresets[_selectedCoinPresetIndex];
         final coinsToConvert = _customCoinsController.text.trim().isNotEmpty
             ? (double.tryParse(_customCoinsController.text.trim()) ?? 0.0)
             : selectedCoinPreset['coins'] as double;
         final gemsToReceive = _customCoinsController.text.trim().isNotEmpty
-            ? (coinsToConvert / 10.0).floorToDouble()
+            ? CurrencyConstants.redCoinsToDiamonds(coinsToConvert).floorToDouble()
             : selectedCoinPreset['gems'] as double;
-        final canConvertCoins =
-            currentCoins >= coinsToConvert && coinsToConvert >= 10 && gemsToReceive > 0;
+        final canConvertCoins = currentCoins >= coinsToConvert &&
+            coinsToConvert >= CurrencyConstants.redCoinsPerDiamond &&
+            gemsToReceive > 0;
 
-        // Tab 1 calculation
+        // Tab 1 calculation (1 Diamond = 90 Red Coins)
         final selectedGemPreset = _gemToCoinPresets[_selectedGemPresetIndex];
         final gemsToConvert = _customGemsController.text.trim().isNotEmpty
             ? (double.tryParse(_customGemsController.text.trim()) ?? 0.0)
             : selectedGemPreset['gems'] as double;
         final coinsToReceive = _customGemsController.text.trim().isNotEmpty
-            ? (gemsToConvert * 10.0)
+            ? CurrencyConstants.diamondsToRedCoins(gemsToConvert)
             : selectedGemPreset['coins'] as double;
         final canConvertGems = currentGems >= gemsToConvert && gemsToConvert > 0;
 
@@ -147,7 +150,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                       children: [
                         Expanded(
                           child: _buildTabPill(
-                            label: 'Coins → Diamonds',
+                            label: 'Red Coins → Diamonds',
                             isSelected: isCoinsToDiamonds,
                             activeColor: AppColors.gemEmerald,
                             onTap: () => setState(() => _activeTab = 0),
@@ -156,13 +159,31 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                         const SizedBox(width: 4),
                         Expanded(
                           child: _buildTabPill(
-                            label: 'Diamonds → Coins',
+                            label: 'Diamonds → Red Coins',
                             isSelected: !isCoinsToDiamonds,
                             activeColor: AppColors.goldCoin,
                             onTap: () => setState(() => _activeTab = 1),
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: Colors.black26,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.white10),
+                    ),
+                    child: const Text(
+                      '90 Red Coins = 1 💎 • Non-withdrawable Coins to Withdrawable Diamonds\n10,000 💎 = \$1.00 USD (900K Red Coins) • \$5.00 = 50,000 💎 (4.5M Red Coins)',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 10.5,
+                        height: 1.35,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -173,16 +194,16 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                         const RoyalCoinIcon(size: 16),
                         const SizedBox(width: 6),
                         Text(
-                          'Available Coins: ${currentCoins.toInt()}',
+                          'Red Coins: ${currentCoins.toInt()}',
                           style: const TextStyle(
                             color: AppColors.goldCoin,
                             fontWeight: FontWeight.bold,
-                            fontSize: 14,
+                            fontSize: 13,
                           ),
                         ),
                         const Spacer(),
                         const Text(
-                          '10 Coins = 1 💎',
+                          '90 Red Coins = 1 💎',
                           style: TextStyle(
                             color: AppColors.gemCyan,
                             fontWeight: FontWeight.w600,
@@ -193,7 +214,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                     ),
                     const SizedBox(height: 14),
 
-                    // Coins -> Diamonds Presets Grid
+                    // Red Coins -> Diamonds Presets Grid
                     GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -202,7 +223,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                         crossAxisCount: 3,
                         crossAxisSpacing: 10,
                         mainAxisSpacing: 10,
-                        childAspectRatio: 1.25,
+                        childAspectRatio: 1.15,
                       ),
                       itemBuilder: (context, index) {
                         final item = _coinToGemPresets[index];
@@ -210,6 +231,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                             _customCoinsController.text.trim().isEmpty;
                         final coinLabel = item['label'] as String;
                         final gemLabel = item['gemLabel'] as String;
+                        final usdLabel = item['usd'] as String;
 
                         return GestureDetector(
                           onTap: () {
@@ -219,7 +241,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                             });
                           },
                           child: Container(
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
                               color: isSel
                                   ? AppColors.gemEmerald.withValues(alpha: 0.25)
@@ -237,15 +259,15 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const RoyalCoinIcon(size: 13),
-                                    const SizedBox(width: 4),
+                                    const RoyalCoinIcon(size: 12),
+                                    const SizedBox(width: 3),
                                     Flexible(
                                       child: Text(
                                         coinLabel,
                                         style: const TextStyle(
                                           color: AppColors.goldCoin,
                                           fontWeight: FontWeight.bold,
-                                          fontSize: 12,
+                                          fontSize: 11,
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -265,9 +287,18 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                                   style: const TextStyle(
                                     color: AppColors.gemCyan,
                                     fontWeight: FontWeight.w900,
-                                    fontSize: 13,
+                                    fontSize: 12,
                                   ),
                                 ),
+                                if (usdLabel.isNotEmpty)
+                                  Text(
+                                    usdLabel,
+                                    style: const TextStyle(
+                                      color: AppColors.gemEmerald,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -276,16 +307,16 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Custom Coins Input + MAX button
+                    // Custom Red Coins Input + MAX button
                     TextField(
                       controller: _customCoinsController,
                       keyboardType: TextInputType.number,
                       style: const TextStyle(color: Colors.white),
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
-                        labelText: 'Or enter custom Coins amount (Min 10)',
+                        labelText: 'Or enter custom Red Coins amount (Min 90)',
                         labelStyle: const TextStyle(color: Colors.white60, fontSize: 13),
-                        hintText: 'e.g. 1000',
+                        hintText: 'e.g. 9000',
                         hintStyle: const TextStyle(color: Colors.white24),
                         prefixIcon: const Padding(
                           padding: EdgeInsets.all(12),
@@ -297,8 +328,8 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                           child: InkWell(
                             borderRadius: BorderRadius.circular(8),
                             onTap: () {
-                              final maxCoins = currentCoins >= 10
-                                  ? (currentCoins ~/ 10) * 10
+                              final maxCoins = currentCoins >= 90
+                                  ? (currentCoins ~/ 90) * 90
                                   : currentCoins.toInt();
                               setState(() {
                                 _customCoinsController.text = maxCoins.toString();
@@ -343,7 +374,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'Coins Deducted:',
+                                'Red Coins Deducted:',
                                 style: TextStyle(color: Colors.white60, fontSize: 12),
                               ),
                               const SizedBox(height: 2),
@@ -396,9 +427,9 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                       ),
                       onPressed: !canConvertCoins
                           ? () {
-                              final msg = coinsToConvert < 10
-                                  ? 'Minimum conversion is 10 Coins (1 Diamond).'
-                                  : 'Insufficient coins. Top up or earn more coins to exchange!';
+                              final msg = coinsToConvert < CurrencyConstants.redCoinsPerDiamond
+                                  ? 'Minimum conversion is 90 Red Coins (1 Diamond).'
+                                  : 'Insufficient Red Coins. Top up or earn more Red Coins to exchange!';
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(msg),
@@ -417,14 +448,14 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    '✨ Successfully converted ${coinsToConvert.toInt()} Coins to ${gemsToReceive.toInt()} 💎!',
+                                    '✨ Successfully converted ${coinsToConvert.toInt()} Red Coins to ${gemsToReceive.toInt()} 💎!',
                                   ),
                                   backgroundColor: AppColors.gemEmerald,
                                 ),
                               );
                             },
                       child: Text(
-                        canConvertCoins ? 'Confirm Exchange' : 'Insufficient Coins',
+                        canConvertCoins ? 'Confirm Exchange' : 'Insufficient Red Coins',
                         style: TextStyle(
                           color: canConvertCoins ? Colors.black : Colors.white54,
                           fontWeight: FontWeight.bold,
@@ -433,17 +464,30 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                       ),
                     ),
                   ] else ...[
-                    Text(
-                      'Available Diamonds: ${currentGems.toInt()} 💎',
-                      style: const TextStyle(
-                        color: AppColors.gemCyan,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
+                    Row(
+                      children: [
+                        Text(
+                          'Diamonds: ${currentGems.toInt()} 💎',
+                          style: const TextStyle(
+                            color: AppColors.gemCyan,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const Spacer(),
+                        const Text(
+                          '1 💎 = 90 Red Coins',
+                          style: TextStyle(
+                            color: AppColors.goldCoin,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 14),
 
-                    // Diamonds -> Coins Presets Grid (preserved)
+                    // Diamonds -> Red Coins Presets Grid
                     GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -452,15 +496,15 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                         crossAxisCount: 3,
                         crossAxisSpacing: 10,
                         mainAxisSpacing: 10,
-                        childAspectRatio: 1.25,
+                        childAspectRatio: 1.15,
                       ),
                       itemBuilder: (context, index) {
                         final item = _gemToCoinPresets[index];
                         final isSel = _selectedGemPresetIndex == index &&
                             _customGemsController.text.trim().isEmpty;
-                        final g = (item['gems'] as double).toInt();
-                        final c = (item['coins'] as double).toInt();
-                        final bonus = item['bonus'] as String;
+                        final gemLabel = item['label'] as String;
+                        final coinLabel = item['coinLabel'] as String;
+                        final usdLabel = item['usd'] as String;
 
                         return GestureDetector(
                           onTap: () {
@@ -470,7 +514,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                             });
                           },
                           child: Container(
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
                               color: isSel
                                   ? AppColors.gemEmerald.withValues(alpha: 0.25)
@@ -485,11 +529,11 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Text(
-                                  '$g 💎',
+                                  '$gemLabel 💎',
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 13,
+                                    fontSize: 12,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -504,24 +548,27 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text(
-                                      '${c ~/ 1000}K',
-                                      style: const TextStyle(
-                                        color: AppColors.goldCoin,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 13,
+                                    Flexible(
+                                      child: Text(
+                                        coinLabel,
+                                        style: const TextStyle(
+                                          color: AppColors.goldCoin,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 11,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                     const SizedBox(width: 3),
-                                    const RoyalCoinIcon(size: 13),
+                                    const RoyalCoinIcon(size: 12),
                                   ],
                                 ),
-                                if (bonus.isNotEmpty)
+                                if (usdLabel.isNotEmpty)
                                   Text(
-                                    bonus,
+                                    usdLabel,
                                     style: const TextStyle(
-                                      color: Color(0xFF10B981),
-                                      fontSize: 8,
+                                      color: AppColors.gemEmerald,
+                                      fontSize: 9,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -586,7 +633,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               const Text(
-                                'Coins Received:',
+                                'Red Coins Received:',
                                 style: TextStyle(color: Colors.white60, fontSize: 12),
                               ),
                               Row(
@@ -622,7 +669,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                           ? () {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Insufficient diamonds. Earn diamonds by hosting live voice rooms!'),
+                                  content: Text('Insufficient Diamonds. Earn Diamonds by hosting live voice rooms!'),
                                   backgroundColor: Colors.redAccent,
                                 ),
                               );
@@ -638,7 +685,7 @@ class _DiamondConversionSheetState extends State<DiamondConversionSheet> {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    '✨ Successfully converted ${gemsToConvert.toInt()} 💎 to ${coinsToReceive.toInt()} Coins! Saved in Supabase.',
+                                    '✨ Successfully converted ${gemsToConvert.toInt()} 💎 to ${coinsToReceive.toInt()} Red Coins! Saved in Supabase.',
                                   ),
                                   backgroundColor: AppColors.gemEmerald,
                                 ),

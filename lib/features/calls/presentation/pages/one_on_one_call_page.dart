@@ -9,13 +9,14 @@ import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/r2_config.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/currency_constants.dart';
 import '../../../../core/services/livekit_audio_service.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../../../profile/presentation/bloc/profile_event.dart';
 
-/// 1-on-1 Private Call Page (Audio / Video) with Per-Second Coin Billing
-/// (10 🪙/sec Voice, 100 🪙/sec Video -> Admin Revenue) and Beauty Filter controls.
+/// 1-on-1 Private Call Page (Audio / Video) with Per-Second Red Coin Billing
+/// (90 Red Coins/sec Voice, 450 Red Coins/sec Video -> Host earns 70% Diamonds) and Beauty Filter controls.
 class OneOnOneCallPage extends StatefulWidget {
   final String calleeId;
   final String calleeName;
@@ -31,7 +32,7 @@ class OneOnOneCallPage extends StatefulWidget {
     this.calleeAvatar = '',
     this.calleeCountry = '🇧🇩',
     this.isVideoCall = true,
-    this.coinsPerSecond, // Defaults to 100 🪙/sec for video, 10 🪙/sec for voice
+    this.coinsPerSecond, // Defaults to 450 Red Coins/sec for video, 90 Red Coins/sec for voice
   });
 
   @override
@@ -46,6 +47,8 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   Timer? _callTimer;
   int _totalCoinsDeducted = 0;
   int _pendingAdminCoins = 0;
+  ProfileBloc? _profileBloc;
+  Future<void> _creditQueue = Future.value();
   final LiveKitAudioService _liveKitService = LiveKitAudioService();
   bool _isLiveKitConnected = false;
 
@@ -69,7 +72,13 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
   late AnimationController _waveController;
 
   int get _perSecondCoinRate =>
-      widget.coinsPerSecond ?? (widget.isVideoCall ? 100 : 10);
+      widget.coinsPerSecond ?? (widget.isVideoCall ? 450 : 90);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _profileBloc = context.read<ProfileBloc>();
+  }
 
   @override
   void initState() {
@@ -103,7 +112,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
     if (balance < rate) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Insufficient coins! You need at least $rate 🪙/sec to start this call.'),
+          content: Text('Insufficient Red Coins! You need at least $rate 🪙/sec to start this call.'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -157,27 +166,61 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
         _secondsElapsed++;
       });
 
-      // Deduct coins every second (10 🪙/sec audio, 100 🪙/sec video)
-      // Sync to Supabase & Admin Revenue every 5 seconds and on call end
+      // Deduct Red Coins every second (90 🪙/sec audio, 450 🪙/sec video)
+      // Sync to Supabase & credit callee Withdrawable Diamonds every 5 seconds and on call end
       _billOneSecond(forceFlush: _secondsElapsed % 5 == 0);
     });
+  }
+
+  Future<void> _creditCalleeDiamonds(int coinsCharged) async {
+    final callerId = AuthSessionManager.currentUserId;
+    if (widget.calleeId.isEmpty || widget.calleeId == callerId) return;
+    final earnedDiamonds = CurrencyConstants.redCoinsToHostDiamonds(coinsCharged.toDouble());
+    if (earnedDiamonds <= 0) return;
+
+    try {
+      final calleeRow = await SupabaseConfig.client
+          .from('profiles')
+          .select('gem_balance')
+          .eq('id', widget.calleeId)
+          .maybeSingle();
+      if (calleeRow != null) {
+        final currentGems = (calleeRow['gem_balance'] as num?)?.toDouble() ?? 0.0;
+        await SupabaseConfig.client
+            .from('profiles')
+            .update({'gem_balance': currentGems + earnedDiamonds})
+            .eq('id', widget.calleeId);
+      }
+    } catch (e) {
+      debugPrint('[OneOnOneCall] Credit callee diamonds error: $e');
+    }
   }
 
   void _flushPendingAdminCharge() {
     if (_pendingAdminCoins <= 0) return;
     final amountToCharge = _pendingAdminCoins;
     _pendingAdminCoins = 0;
+
     try {
-      context.read<ProfileBloc>().add(
-            DeductCoinsEvent(
-              amount: amountToCharge.toDouble(),
-              sourceType: 'call_charge',
-              description:
-                  '${widget.isVideoCall ? "1v1 Video Call (100 🪙/sec)" : "1v1 Voice Call (10 🪙/sec)"} with ${widget.calleeName}',
-              referenceId: widget.calleeId,
-            ),
-          );
+      final bloc = _profileBloc ?? (mounted ? context.read<ProfileBloc>() : null);
+      if (bloc != null && !bloc.isClosed) {
+        bloc.add(
+          DeductCoinsEvent(
+            amount: amountToCharge.toDouble(),
+            sourceType: 'call_charge',
+            description:
+                '${widget.isVideoCall ? "1v1 Video Call" : "1v1 Voice Call"} ($_perSecondCoinRate Red Coins/sec) with ${widget.calleeName}',
+            referenceId: widget.calleeId,
+          ),
+        );
+      }
     } catch (_) {}
+
+    if (widget.calleeId.isNotEmpty &&
+        widget.calleeId != AuthSessionManager.currentUserId) {
+      _creditQueue = _creditQueue.then((_) => _creditCalleeDiamonds(amountToCharge));
+      unawaited(_creditQueue);
+    }
   }
 
   void _billOneSecond({bool forceFlush = false}) {
@@ -190,7 +233,7 @@ class _OneOnOneCallPageState extends State<OneOnOneCallPage>
       _flushPendingAdminCharge();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Call ended: insufficient coins ($rate 🪙/sec required).'),
+          content: Text('Call ended: insufficient Red Coins ($rate 🪙/sec required).'),
           backgroundColor: Colors.redAccent,
         ),
       );

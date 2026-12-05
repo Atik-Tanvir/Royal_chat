@@ -6,6 +6,14 @@ import { Switch } from '../../shared/components/ui/Switch';
 import { Badge } from '../../shared/components/ui/Badge';
 import { formatCoins, formatUSD } from '../../shared/lib/utils';
 import {
+  DIAMONDS_PER_USD,
+  MIN_WITHDRAWAL_DIAMONDS,
+  MIN_WITHDRAWAL_RED_COINS,
+  MIN_WITHDRAWAL_USD,
+  RED_COINS_PER_DIAMOND,
+  RED_COINS_PER_USD,
+} from '../../shared/lib/currency';
+import {
   Coins,
   Calendar,
   Gem,
@@ -51,15 +59,15 @@ export default function EconomyPage() {
     rewardedAdCoins: 500,
   });
 
-  const [exchangeRate, setExchangeRate] = useState(50000);
+  const [exchangeRate, setExchangeRate] = useState(DIAMONDS_PER_USD);
   const [isSaved, setIsSaved] = useState(false);
 
   const [packages, setPackages] = useState<CoinPackage[]>([
     {
       id: 'pkg_1',
       name: 'Starter Pile',
-      coins: 10000,
-      bonusCoins: 1000,
+      coins: 900_000,
+      bonusCoins: 90_000,
       priceUsd: 0.99,
       badge: 'Popular',
       isActive: true,
@@ -67,8 +75,8 @@ export default function EconomyPage() {
     {
       id: 'pkg_2',
       name: 'Special Sack',
-      coins: 55000,
-      bonusCoins: 10000,
+      coins: 4_500_000,
+      bonusCoins: 900_000,
       priceUsd: 4.99,
       badge: '+20%',
       isActive: true,
@@ -76,8 +84,8 @@ export default function EconomyPage() {
     {
       id: 'pkg_3',
       name: 'Royal Chest',
-      coins: 120000,
-      bonusCoins: 30000,
+      coins: 9_000_000,
+      bonusCoins: 2_250_000,
       priceUsd: 9.99,
       badge: 'Best Value',
       isActive: true,
@@ -85,8 +93,8 @@ export default function EconomyPage() {
     {
       id: 'pkg_4',
       name: 'Whale Vault',
-      coins: 700000,
-      bonusCoins: 250000,
+      coins: 45_000_000,
+      bonusCoins: 15_750_000,
       priceUsd: 49.99,
       badge: 'VIP',
       isActive: true,
@@ -222,20 +230,20 @@ export default function EconomyPage() {
         <div className="md:col-span-1 rounded-2xl glass-panel p-5 border border-[#1C3830]">
           <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-4">
             <Gem className="w-4 h-4 text-cyan-400" />
-            <span>Gem Exchange Rate</span>
+            <span>Diamond Exchange Rate</span>
           </h3>
 
           <div className="space-y-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-400 mb-1">
-                Gems Per $1.00 USD
+                Diamonds Per $1.00 USD
               </label>
               <div className="relative">
                 <input
                   type="number"
                   step="1000"
                   value={exchangeRate}
-                  onChange={(e) => setExchangeRate(parseInt(e.target.value) || 50000)}
+                  onChange={(e) => setExchangeRate(parseInt(e.target.value) || DIAMONDS_PER_USD)}
                   className="w-full px-3 py-2 rounded-xl bg-black/40 border border-[#1C3830] text-sm font-bold text-cyan-300 focus:outline-none"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-bold">
@@ -244,9 +252,22 @@ export default function EconomyPage() {
               </div>
             </div>
 
-            <p className="text-xs text-slate-400">
-              1,000,000 Diamonds = <strong className="text-emerald-400">$20.00</strong>
-            </p>
+            <div className="space-y-1.5 rounded-xl bg-black/30 border border-white/5 p-3 text-xs text-slate-300">
+              <p>
+                <strong className="text-amber-400">{RED_COINS_PER_DIAMOND} Red Coins</strong> = 1 Diamond
+              </p>
+              <p>
+                <strong className="text-cyan-300">{DIAMONDS_PER_USD.toLocaleString()} Diamonds</strong> ={' '}
+                <strong className="text-emerald-400">$1.00 USD</strong> ({RED_COINS_PER_USD.toLocaleString()} Red Coins)
+              </p>
+              <p>
+                <strong className="text-emerald-400">${MIN_WITHDRAWAL_USD.toFixed(2)} Cashout Benchmark</strong> ={' '}
+                {MIN_WITHDRAWAL_DIAMONDS.toLocaleString()} Diamonds ({MIN_WITHDRAWAL_RED_COINS.toLocaleString()} Red Coins)
+              </p>
+              <p className="pt-1 border-t border-white/5 text-[11px] text-slate-400">
+                Preview: <strong className="text-cyan-300">{(exchangeRate * 5).toLocaleString()} Diamonds = $5.00 USD</strong>
+              </p>
+            </div>
           </div>
         </div>
 
@@ -255,7 +276,7 @@ export default function EconomyPage() {
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Coins className="w-4 h-4 text-amber-400" />
-              <span>Coin Packages</span>
+              <span>Red Coin Packages (Non-Withdrawable)</span>
             </h3>
             <span className="text-xs text-slate-500 font-mono">{packages.length} Total</span>
           </div>

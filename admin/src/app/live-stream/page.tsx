@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Room, RoomEvent, ConnectionState, LocalVideoTrack, LocalAudioTrack } from 'livekit-client';
 import { supabase } from '../../shared/lib/supabase';
+import { redCoinsToHostDiamonds } from '../../shared/lib/currency';
 import { Badge } from '../../shared/components/ui/Badge';
 import {
   Video,
@@ -670,7 +671,7 @@ export default function LiveStreamStudioPage() {
 
   const elapsedSeconds = STREAM_DURATION_SECONDS - secondsLeft;
   const progressPct = Math.min(100, Math.round((elapsedSeconds / STREAM_DURATION_SECONDS) * 100));
-  const hostEarnedGems = Math.round(totalCoinsGifted * 0.7);
+  const hostEarnedGems = redCoinsToHostDiamonds(totalCoinsGifted);
   const adminRevenueCoins = Math.round(totalCoinsGifted * 0.3);
 
   return (

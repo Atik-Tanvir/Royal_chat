@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
+import '../../../../core/constants/currency_constants.dart';
 import '../../../../core/services/meta_tracking_service.dart';
 import '../../../../core/services/wallet_transaction_service.dart';
 import '../../domain/entities/user_profile.dart';
@@ -273,9 +274,9 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     WithdrawGemsEvent event,
     Emitter<ProfileState> emit,
   ) async {
-    // Minimum threshold: 5,000 gems ($5.00 USD)
-    if (event.gems < 5000) {
-      debugPrint('[ProfileBloc] Withdrawal rejected: Minimum is 5,000 gems (\$5.00 USD)');
+    // Minimum threshold: 50,000 Diamonds ($5.00 USD)
+    if (event.gems < CurrencyConstants.minWithdrawalDiamonds) {
+      debugPrint('[ProfileBloc] Withdrawal rejected: Minimum is 50,000 Diamonds (\$5.00 USD)');
       return;
     }
 
@@ -301,7 +302,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           'user_avatar': state.profile.avatarUrl,
           'gateway': gatewayInfo,
           'account_number': fullAccount,
-          'amount': event.gems / 1000.0,
+          'amount': CurrencyConstants.diamondsToUsd(event.gems),
           'gems': event.gems.toInt(),
           'status': 'Pending',
         });

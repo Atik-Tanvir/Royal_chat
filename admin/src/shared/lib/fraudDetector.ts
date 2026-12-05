@@ -1,4 +1,5 @@
 import type { ProfileRecord, WithdrawalRecord } from './supabase';
+import { DIAMONDS_PER_USD } from './currency';
 
 export interface FraudAnalysis {
   riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
@@ -115,8 +116,8 @@ export function analyzeWithdrawalsFraud({
       );
     }
 
-    // Rule D: Amount vs Gems consistency (1,000 gems = $1.00 USD) (+40)
-    const expectedUsd = Number((w.gems / 1000).toFixed(2));
+    // Rule D: Amount vs Diamonds consistency (10,000 Diamonds = $1.00 USD) (+40)
+    const expectedUsd = Number((w.gems / DIAMONDS_PER_USD).toFixed(2));
     if (w.gems > 0 && Math.abs(expectedUsd - w.amount) > 0.5) {
       score += 40;
       flags.push(
@@ -124,8 +125,8 @@ export function analyzeWithdrawalsFraud({
       );
     }
 
-    // Rule E: Minimum withdrawal threshold check (+40)
-    const minGems = Math.round(minUsdThreshold * 1000);
+    // Rule E: Minimum withdrawal threshold check ($5.00 = 50,000 Diamonds) (+40)
+    const minGems = Math.round(minUsdThreshold * DIAMONDS_PER_USD);
     const isUnderThreshold = w.amount < minUsdThreshold || w.gems < minGems;
     if (isUnderThreshold) {
       score += 40;

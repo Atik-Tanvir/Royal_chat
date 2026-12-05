@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/r2_config.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/currency_constants.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../../../profile/presentation/bloc/profile_event.dart';
@@ -201,11 +202,11 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
 
   void _openGiftModal(MomentPost post) {
     final gifts = [
-      {'name': 'Rose 🌹', 'cost': 10, 'icon': '🌹'},
-      {'name': 'Love Heart 💖', 'cost': 50, 'icon': '💖'},
-      {'name': 'Supercar 🏎️', 'cost': 500, 'icon': '🏎️'},
-      {'name': 'Royal Crown 👑', 'cost': 1000, 'icon': '👑'},
-      {'name': 'Diamond Ring 💍', 'cost': 2500, 'icon': '💍'},
+      {'name': 'Rose 🌹', 'cost': 90, 'icon': '🌹'},
+      {'name': 'Love Heart 💖', 'cost': 450, 'icon': '💖'},
+      {'name': 'Supercar 🏎️', 'cost': 1800, 'icon': '🏎️'},
+      {'name': 'Royal Crown 👑', 'cost': 9000, 'icon': '👑'},
+      {'name': 'Diamond Ring 💍', 'cost': 45000, 'icon': '💍'},
     ];
 
     showModalBottomSheet(
@@ -263,7 +264,7 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
 
                     if (currentCoins < cost) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('⚠️ Insufficient coins to send this gift!')),
+                        const SnackBar(content: Text('⚠️ Insufficient Red Coins to send this gift!')),
                       );
                       return;
                     }
@@ -280,7 +281,7 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
                       ),
                     );
 
-                    // Credit creator with 70% charm gems in Supabase
+                    // Credit creator with 70% Withdrawable Diamonds in Supabase (90 Red Coins = 1 Diamond)
                     if (post.authorId.isNotEmpty) {
                       try {
                         final row = await SupabaseConfig.client
@@ -290,9 +291,10 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
                             .maybeSingle();
                         if (row != null) {
                           final prev = (row['gem_balance'] as num?)?.toDouble() ?? 0.0;
+                          final earnedDiamonds = CurrencyConstants.redCoinsToHostDiamonds(cost.toDouble());
                           await SupabaseConfig.client
                               .from('profiles')
-                              .update({'gem_balance': prev + (cost * 0.7)})
+                              .update({'gem_balance': prev + earnedDiamonds})
                               .eq('id', post.authorId);
                         }
                       } catch (_) {}

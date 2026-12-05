@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/supabase_config.dart';
+import '../constants/currency_constants.dart';
 import '../../features/profile/domain/entities/wallet_transaction.dart';
 
 class WalletTransactionService {
@@ -116,7 +117,7 @@ class WalletTransactionService {
 
       for (final item in res) {
         final amt = (item['amount'] as num?)?.toDouble() ?? 0.0;
-        final gems = (item['gems'] as num?)?.toDouble() ?? (amt * 1000);
+        final gems = (item['gems'] as num?)?.toDouble() ?? (amt * CurrencyConstants.diamondsPerUsd);
         final status = item['status']?.toString() ?? 'Pending';
         final gateway = item['gateway']?.toString() ?? 'bKash';
         final createdAt = item['created_at'] != null

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../constants/currency_constants.dart';
 
 /// Dispatches deduplicated Meta Conversions API (CAPI) events through the
 /// secure server-side `/api/tracking/capi` endpoint (keeping the Meta CAPI
@@ -114,8 +115,8 @@ class MetaTrackingService {
     required double coinsAmount,
     required String gateway,
   }) {
-    // Approximate USD value (1,000 coins ≈ $1.00 USD)
-    final estimatedUsd = double.parse((coinsAmount / 1000.0).toStringAsFixed(2));
+    // Approximate USD value (900,000 Red Coins = $1.00 USD)
+    final estimatedUsd = double.parse(CurrencyConstants.redCoinsToUsd(coinsAmount).toStringAsFixed(2));
     return trackEvent(
       eventName: 'Purchase',
       userId: userId,

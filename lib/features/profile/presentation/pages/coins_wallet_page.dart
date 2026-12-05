@@ -5,6 +5,7 @@ import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/services/meta_tracking_service.dart';
 import '../../../../core/services/payout_methods_service.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/currency_constants.dart';
 import '../../../../core/widgets/payment_method_logo.dart';
 import '../../../../core/widgets/royal_coin_icon.dart';
 import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
@@ -103,6 +104,24 @@ class CoinsWalletPage extends StatelessWidget {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Red Coins',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Non-withdrawable • Games, Store, Calls & Gifts',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -135,7 +154,7 @@ class CoinsWalletPage extends StatelessWidget {
                           Icon(Icons.bolt_rounded, color: AppColors.goldCoin, size: 22),
                           SizedBox(width: 8),
                           Text(
-                            'Top-up Coins Now',
+                            'Top-up Red Coins Now',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 16,
@@ -155,7 +174,7 @@ class CoinsWalletPage extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                   children: [
                     const Text(
-                      'Earn & Exchange Coins',
+                      'Earn & Exchange Red Coins',
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -164,11 +183,11 @@ class CoinsWalletPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
 
-                    // 1. Coins <-> Diamonds Converter
+                    // 1. Red Coins <-> Diamonds Converter
                     _buildTaskTile(
                       iconEmoji: '💎',
-                      title: 'Coins ↔ Diamonds Converter',
-                      subtitle: 'Convert Coins ↔ Diamonds (10 🪙 = 1 💎)',
+                      title: 'Red Coins ↔ Diamonds Converter',
+                      subtitle: 'Convert Red Coins ↔ Diamonds (90 🪙 = 1 💎)',
                       onTap: () {
                         DiamondConversionSheet.show(context);
                       },
@@ -291,11 +310,11 @@ class _TopUpBottomSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final packages = [
-      {'coins': '10,000', 'raw': 10000.0, 'bonus': '+7,500', 'price': '\$0.99'},
-      {'coins': '55,000', 'raw': 55000.0, 'bonus': '+41,250', 'price': '\$4.99'},
-      {'coins': '230,000', 'raw': 230000.0, 'bonus': '+172,500', 'price': '\$19.99'},
-      {'coins': '600,000', 'raw': 600000.0, 'bonus': '+450,000', 'price': '\$49.99'},
-      {'coins': '1,300,000', 'raw': 1300000.0, 'bonus': '+975,000', 'price': '\$99.99'},
+      {'coins': '900,000', 'raw': 900000.0, 'bonus': '+675,000', 'price': '\$0.99'},
+      {'coins': '4,500,000', 'raw': 4500000.0, 'bonus': '+3,375,000', 'price': '\$4.99'},
+      {'coins': '18,000,000', 'raw': 18000000.0, 'bonus': '+13,500,000', 'price': '\$19.99'},
+      {'coins': '45,000,000', 'raw': 45000000.0, 'bonus': '+33,750,000', 'price': '\$49.99'},
+      {'coins': '90,000,000', 'raw': 90000000.0, 'bonus': '+67,500,000', 'price': '\$99.99'},
     ];
 
     return Container(
@@ -311,13 +330,25 @@ class _TopUpBottomSheet extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Top-up Coins (+75% First Recharge)',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1E293B),
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Top-up Red Coins (+75% First Recharge)',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF1E293B),
+                    ),
+                  ),
+                  Text(
+                    '${CurrencyConstants.redCoinsPerUsd.toInt()} Red Coins = \$1.00 USD • Non-withdrawable',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                ],
               ),
               IconButton(
                 icon: const Icon(Icons.close, color: Colors.grey),
@@ -417,7 +448,7 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
     final priceVal = double.tryParse(priceStr) ?? 0.0;
     MetaTrackingService.trackInitiateCheckout(
       userId: AuthSessionManager.currentUserId ?? 'guest',
-      packageName: '${widget.pkg['coins']} Gold Coins',
+      packageName: '${widget.pkg['coins']} Red Coins',
       priceUsd: priceVal,
     );
   }
@@ -491,7 +522,7 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '$coins Coins',
+                            '$coins Red Coins',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                           ),
                           Text(
@@ -706,7 +737,7 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
                             RechargeCoinsEvent(
                               rawAmount,
                               gateway: '$_selectedMethod (Sender: $sender, Trx: $trxId)',
-                              packageTitle: 'Top-up $coins Coins ($price)',
+                              packageTitle: 'Top-up $coins Red Coins ($price)',
                             ),
                           );
 
@@ -714,7 +745,7 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
 
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text('✨ Top-up submitted! Recharged $coins coins via $_selectedMethod.'),
+                          content: Text('✨ Top-up submitted! Recharged $coins Red Coins via $_selectedMethod.'),
                           backgroundColor: AppColors.gemEmerald,
                           action: SnackBarAction(
                             label: 'View History',
@@ -738,7 +769,7 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                     )
                   : Text(
-                      'Confirm Payment & Add $coins Coins',
+                      'Confirm Payment & Add $coins Red Coins',
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                     ),
             ),

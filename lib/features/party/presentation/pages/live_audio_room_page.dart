@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../../core/constants/currency_constants.dart';
 import '../../../../core/services/livekit_audio_service.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
@@ -743,7 +744,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     if (profile.coinBalance < cost) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Insufficient coins! You need $cost coins. Top up in wallet. 🪙'),
+          content: Text('Insufficient Red Coins! You need $cost Red Coins. Top up in wallet. 🪙'),
           backgroundColor: Colors.redAccent,
           action: SnackBarAction(
             label: 'Top Up',
@@ -790,7 +791,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       );
       await WalletTransactionService.recordTransaction(tx);
 
-      // Credit host with earned gems in Supabase (70% charm converted to diamonds)
+      // Credit host with earned Withdrawable Diamonds in Supabase (70% share at 90 Red Coins = 1 Diamond)
       if (_hostUserId.isNotEmpty && _hostUserId != currentUserId) {
         final hostRow = await SupabaseConfig.client
             .from('profiles')
@@ -799,7 +800,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
             .maybeSingle();
         if (hostRow != null) {
           final hostGems = (hostRow['gem_balance'] as num?)?.toDouble() ?? 0.0;
-          final earnedGems = (cost * 0.7);
+          final earnedGems = CurrencyConstants.redCoinsToHostDiamonds(cost.toDouble());
           await SupabaseConfig.client
               .from('profiles')
               .update({'gem_balance': hostGems + earnedGems})
@@ -2699,12 +2700,12 @@ class _GiftBottomSheet extends StatefulWidget {
 
 class _GiftBottomSheetState extends State<_GiftBottomSheet> {
   List<Map<String, dynamic>> _gifts = [
-    {'name': 'Royal Rose', 'cost': 10, 'icon': '🌹'},
-    {'name': 'Emerald Gem', 'cost': 50, 'icon': '💎'},
-    {'name': 'Imperial Crown', 'cost': 200, 'icon': '👑'},
-    {'name': 'Golden Lion', 'cost': 500, 'icon': '🦁'},
-    {'name': 'Royal Supercar', 'cost': 2000, 'icon': '🏎️'},
-    {'name': 'Diamond Castle', 'cost': 5000, 'icon': '🏰'},
+    {'name': 'Royal Rose', 'cost': 90, 'icon': '🌹'},
+    {'name': 'Emerald Gem', 'cost': 450, 'icon': '💎'},
+    {'name': 'Imperial Crown', 'cost': 1800, 'icon': '👑'},
+    {'name': 'Golden Lion', 'cost': 4500, 'icon': '🦁'},
+    {'name': 'Royal Supercar', 'cost': 9000, 'icon': '🏎️'},
+    {'name': 'Diamond Castle', 'cost': 45000, 'icon': '🏰'},
   ];
 
   @override
@@ -2726,7 +2727,7 @@ class _GiftBottomSheetState extends State<_GiftBottomSheet> {
               .map((g) => {
                     'name': g['name']?.toString() ?? 'Gift',
                     'icon': g['icon']?.toString() ?? '🎁',
-                    'cost': (g['price_coins'] as num?)?.toInt() ?? 100,
+                    'cost': (g['price_coins'] as num?)?.toInt() ?? 90,
                   })
               .toList();
         });
@@ -2766,7 +2767,7 @@ class _GiftBottomSheetState extends State<_GiftBottomSheet> {
                       const RoyalCoinIcon(size: 16),
                       const SizedBox(width: 4),
                       Text(
-                        coinStr,
+                        '$coinStr Red Coins',
                         style: AppTextStyles.caption.copyWith(
                           color: Colors.white,
                           fontWeight: FontWeight.bold,
@@ -2816,11 +2817,14 @@ class _GiftBottomSheetState extends State<_GiftBottomSheet> {
                         children: [
                           const RoyalCoinIcon(size: 11),
                           const SizedBox(width: 2),
-                          Text(
-                            '${g['cost']}',
-                            style: AppTextStyles.caption.copyWith(
-                              color: AppColors.goldCoin,
-                              fontSize: 10,
+                          Flexible(
+                            child: Text(
+                              '${g['cost']} Red Coins',
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.goldCoin,
+                                fontSize: 10,
+                              ),
                             ),
                           ),
                         ],
