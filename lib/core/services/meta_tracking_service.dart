@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import '../constants/currency_constants.dart';
 
 /// Dispatches deduplicated Meta Conversions API (CAPI) events through the
@@ -15,14 +16,6 @@ class MetaTrackingService {
   static String _generateEventId(String eventName) {
     final suffix = _rand.nextInt(999999).toString().padLeft(6, '0');
     return 'rc_${eventName.toLowerCase()}_${DateTime.now().millisecondsSinceEpoch}_$suffix';
-  }
-
-  static List<String> _resolveEndpoints() {
-    return <String>[
-      if (kIsWeb) '${Uri.base.origin}/api/tracking/capi',
-      'http://localhost:4000/api/tracking/capi',
-      if (!kIsWeb) 'http://10.0.2.2:4000/api/tracking/capi',
-    ];
   }
 
   static Future<void> trackEvent({
@@ -59,17 +52,17 @@ class MetaTrackingService {
       },
     };
 
-    for (final url in _resolveEndpoints()) {
+    for (final uri in ApiConfig.resolveApiEndpoints('/api/tracking/capi')) {
       try {
         final res = await http
             .post(
-              Uri.parse(url),
+              uri,
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode(payload),
             )
             .timeout(const Duration(seconds: 4));
         if (res.statusCode >= 200 && res.statusCode < 300) {
-          debugPrint('[MetaTrackingService] $eventName ($eventId) dispatched via $url');
+          debugPrint('[MetaTrackingService] $eventName ($eventId) dispatched via $uri');
           return;
         }
       } catch (_) {

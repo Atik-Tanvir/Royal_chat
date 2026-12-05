@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'api_config.dart';
 
 /// Configuration for Cloudflare R2 Object Storage.
 /// 
@@ -38,10 +39,15 @@ class R2Config {
   static String getWebSafeUrl(String urlOrKey) {
     final fullUrl = getPublicUrl(urlOrKey);
     if (kIsWeb &&
-        (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1') &&
+        (Uri.base.host == 'localhost' ||
+            Uri.base.host == '127.0.0.1' ||
+            ApiConfig.adminApiBaseUrl.isNotEmpty) &&
         fullUrl.startsWith(publicDevUrl)) {
       final key = fullUrl.substring(publicDevUrl.length).replaceFirst(RegExp(r'^/'), '');
-      return '${Uri.base.origin}/api/storage/file?key=${Uri.encodeComponent(key)}';
+      final proxyOrigin = ApiConfig.adminApiBaseUrl.isNotEmpty
+          ? ApiConfig.adminApiBaseUrl.replaceAll(RegExp(r'/+$'), '')
+          : Uri.base.origin;
+      return '$proxyOrigin/api/storage/file?key=${Uri.encodeComponent(key)}';
     }
     return fullUrl;
   }

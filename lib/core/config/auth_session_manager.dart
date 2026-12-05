@@ -155,6 +155,8 @@ class AuthSessionManager {
           'title': deviceId,
           'type': 'device_registration',
           'content': jsonEncode({
+            'device_id': deviceId,
+            'user_id': userId,
             'userId': userId,
             'method': authMethod,
             'hint': hint,

@@ -54,7 +54,7 @@ export default function DashboardPage() {
           supabase.from('rooms').select('*', { count: 'exact' }).eq('status', 'live').order('online_count', { ascending: false }).limit(4),
           supabase.from('withdrawals').select('*'),
           supabase.from('coin_transactions').select('type, amount').in('type', ['call_charge', 'chat_charge', 'gift_fee', 'game_fee']),
-          supabase.from('system_messages').select('type, content').in('type', ['admin_revenue', 'device_registration']),
+          supabase.from('system_messages').select('type, title, content').in('type', ['admin_revenue', 'device_registration']),
           supabase.from('ads_config').select('*'),
         ]);
 
@@ -80,13 +80,17 @@ export default function DashboardPage() {
             const parsed = JSON.parse(row.content || '{}');
             if (row.type === 'admin_revenue') {
               adminRevFromLogs += Number(parsed.coins_earned) || 0;
-            } else if (row.type === 'device_registration' && parsed.device_id && parsed.user_id) {
-              deviceRegistrations.push({
-                deviceId: String(parsed.device_id),
-                userId: String(parsed.user_id),
-                method: parsed.method,
-                hint: parsed.hint,
-              });
+            } else if (row.type === 'device_registration') {
+              const deviceId = parsed.device_id || row.title;
+              const userId = parsed.user_id || parsed.userId;
+              if (deviceId && userId) {
+                deviceRegistrations.push({
+                  deviceId: String(deviceId),
+                  userId: String(userId),
+                  method: parsed.method,
+                  hint: parsed.hint,
+                });
+              }
             }
           } catch {
             // ignore
@@ -120,8 +124,8 @@ export default function DashboardPage() {
         }
 
         const providers = (adsData || []).map((a: any) => ({
-          name: a.provider || a.name || 'Ad Provider',
-          format: a.ad_type || a.placement || 'Banner / Rewarded',
+          name: a.network || a.provider || a.name || 'Ad Provider',
+          format: a.title || a.ad_type || a.placement || 'Banner / Rewarded',
           enabled: a.is_enabled !== false,
         }));
         setAdProviders(providers);

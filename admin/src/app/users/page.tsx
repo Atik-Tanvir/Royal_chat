@@ -288,28 +288,35 @@ export default function UsersPage() {
         sysData.forEach((row: any) => {
           try {
             const parsed = JSON.parse(row.content || '{}');
-            if (row.type === 'device_registration' && parsed.device_id && parsed.user_id) {
-              const dev = String(parsed.device_id);
-              if (!devToUsers[dev]) devToUsers[dev] = new Set();
-              devToUsers[dev].add(String(parsed.user_id));
-            } else if (row.type === 'user_report' && parsed.reported_user_id) {
-              liveReports.push({
-                id: String(row.id),
-                reporterId: String(parsed.reporter_id || 'app_user'),
-                reporterName: String(parsed.reporter_name || 'App User'),
-                reportedUserId: String(parsed.reported_user_id),
-                reportedUserName: String(parsed.reported_user_name || 'User'),
-                reportedUserAvatar: '',
-                reportedUserFlag: '🇧🇩',
-                reportedUserLevel: 1,
-                category: parsed.category || 'Harassment',
-                incidentLocation: parsed.location || 'Party Room / Call',
-                reason: parsed.reason || row.title || 'Reported from mobile app',
-                evidence: parsed.evidence || 'Submitted in-app user report',
-                reportedAt: row.created_at ? new Date(row.created_at).toLocaleString() : 'Just now',
-                status: parsed.status || 'Pending',
-                actionNote: parsed.action_note,
-              });
+            if (row.type === 'device_registration') {
+              const deviceId = parsed.device_id || row.title;
+              const userId = parsed.user_id || parsed.userId;
+              if (deviceId && userId) {
+                const dev = String(deviceId);
+                if (!devToUsers[dev]) devToUsers[dev] = new Set();
+                devToUsers[dev].add(String(userId));
+              }
+            } else if (row.type === 'user_report') {
+              const reportedUserId = parsed.reported_user_id || parsed.target_user_id;
+              if (reportedUserId) {
+                liveReports.push({
+                  id: String(row.id),
+                  reporterId: String(parsed.reporter_id || 'app_user'),
+                  reporterName: String(parsed.reporter_name || parsed.reporter_id || 'Member'),
+                  reportedUserId: String(reportedUserId),
+                  reportedUserName: String(parsed.reported_user_name || parsed.target_name || 'User'),
+                  reportedUserAvatar: '',
+                  reportedUserFlag: '🇧🇩',
+                  reportedUserLevel: 1,
+                  category: parsed.category || 'Harassment',
+                  incidentLocation: parsed.location || 'Party Room / Call',
+                  reason: parsed.reason || row.title || 'Reported from mobile app',
+                  evidence: parsed.evidence || 'Submitted in-app user report',
+                  reportedAt: row.created_at ? new Date(row.created_at).toLocaleString() : 'Just now',
+                  status: parsed.status || 'Pending',
+                  actionNote: parsed.action_note,
+                });
+              }
             }
           } catch {
             // ignore non-JSON

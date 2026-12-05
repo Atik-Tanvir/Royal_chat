@@ -60,6 +60,17 @@ function createLiveKitJwt({
   return `${signingInput}.${base64UrlEncode(signature)}`;
 }
 
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    },
+  });
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const roomName = searchParams.get('room') || 'royal_live_5min_showcase';

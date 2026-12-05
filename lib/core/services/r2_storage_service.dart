@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:minio/minio.dart';
+import '../config/api_config.dart';
 import '../config/r2_config.dart';
 
 /// Service to handle file uploads and CDN asset retrieval via Cloudflare R2 Object Storage.
@@ -31,17 +32,13 @@ class R2StorageService {
   }) async {
     final cleanPath = path.startsWith('/') ? path.substring(1) : path;
 
-    // On Flutter Web, upload through the CORS-safe Next.js / server R2 proxy API
-    // to bypass Cloudflare R2 bucket direct-browser CORS restrictions.
-    if (kIsWeb) {
-      final candidates = <String>[
-        '${Uri.base.origin}/api/storage/upload',
-        if (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1')
-          'http://localhost:4000/api/storage/upload',
-      ];
+    // On Flutter Web (or when an Admin API proxy URL is configured), upload
+    // through the server R2 proxy API to bypass browser CORS restrictions.
+    if (kIsWeb || ApiConfig.adminApiBaseUrl.isNotEmpty) {
+      final candidates = ApiConfig.resolveApiEndpoints('/api/storage/upload');
       for (final endpoint in candidates) {
         try {
-          final request = http.MultipartRequest('POST', Uri.parse(endpoint));
+          final request = http.MultipartRequest('POST', endpoint);
           final filename = cleanPath.split('/').last;
           request.fields['path'] = cleanPath;
           request.fields['contentType'] = contentType;

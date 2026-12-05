@@ -6,6 +6,16 @@ import { loadR2Config, R2ConfigData } from '../../../../shared/lib/r2';
 
 const CONFIG_PATH = path.resolve(process.cwd(), 'r2_config.json');
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function GET() {
   const config = loadR2Config();
   const endpoint = `https://${config.accountId}.r2.cloudflarestorage.com`;
@@ -43,15 +53,18 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json({
-    ...config,
-    endpoint,
-    secretAccessKey: config.secretAccessKey ? '••••••••••••••••••••••••' : '',
-    hasSecretKey: Boolean(config.secretAccessKey),
-    isConfigured,
-    testStatus,
-    testMessage,
-  });
+  return NextResponse.json(
+    {
+      ...config,
+      endpoint,
+      secretAccessKey: config.secretAccessKey ? '••••••••••••••••••••••••' : '',
+      hasSecretKey: Boolean(config.secretAccessKey),
+      isConfigured,
+      testStatus,
+      testMessage,
+    },
+    { headers: CORS_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -76,7 +89,9 @@ export async function POST(req: NextRequest) {
     // Also sync to Flutter app: lib/core/config/r2_config.dart
     const flutterConfigPath = path.resolve(process.cwd(), '..', 'lib', 'core', 'config', 'r2_config.dart');
     if (fs.existsSync(flutterConfigPath)) {
-      const flutterContent = `/// Configuration for Cloudflare R2 Object Storage.
+      const flutterContent = `import 'package:flutter/foundation.dart';
+
+/// Configuration for Cloudflare R2 Object Storage.
 /// 
 /// Account ID: ${updated.accountId}
 /// Bucket: ${updated.bucket}
@@ -108,23 +123,42 @@ class R2Config {
     final cleanKey = key.startsWith('/') ? key.substring(1) : key;
     return '\$publicDevUrl/\$cleanKey';
   }
+
+  /// Returns a browser/CORS-safe URL when running on localhost web preview,
+  /// or the direct Cloudflare R2 CDN URL on mobile/production.
+  static String getWebSafeUrl(String urlOrKey) {
+    final fullUrl = getPublicUrl(urlOrKey);
+    if (kIsWeb &&
+        (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1') &&
+        fullUrl.startsWith(publicDevUrl)) {
+      final key = fullUrl.substring(publicDevUrl.length).replaceFirst(RegExp(r'^/'), '');
+      return '\${Uri.base.origin}/api/storage/file?key=\${Uri.encodeComponent(key)}';
+    }
+    return fullUrl;
+  }
 }
 `;
       fs.writeFileSync(flutterConfigPath, flutterContent, 'utf-8');
     }
 
-    return NextResponse.json({
-      success: true,
-      message: 'R2 Storage configuration updated and synced to Mobile App & Admin!',
-      config: {
-        accountId: updated.accountId,
-        bucket: updated.bucket,
-        publicUrl: updated.publicUrl,
-        accessKeyId: updated.accessKeyId,
-        hasSecretKey: Boolean(updated.secretAccessKey),
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'R2 Storage configuration updated and synced to Mobile App & Admin!',
+        config: {
+          accountId: updated.accountId,
+          bucket: updated.bucket,
+          publicUrl: updated.publicUrl,
+          accessKeyId: updated.accessKeyId,
+          hasSecretKey: Boolean(updated.secretAccessKey),
+        },
       },
-    });
+      { headers: CORS_HEADERS }
+    );
   } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Failed to update R2 configuration' }, { status: 500 });
+    return NextResponse.json(
+      { error: error.message || 'Failed to update R2 configuration' },
+      { status: 500, headers: CORS_HEADERS }
+    );
   }
 }

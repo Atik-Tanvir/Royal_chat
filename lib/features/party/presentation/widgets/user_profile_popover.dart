@@ -97,7 +97,11 @@ class UserProfilePopover extends StatelessWidget {
                       'content': jsonEncode({
                         'target_user_id': targetUserId,
                         'target_name': username,
+                        'reported_user_id': targetUserId,
+                        'reported_user_name': username,
                         'reporter_id': AuthSessionManager.currentUserId ?? 'guest',
+                        'reporter_name': AuthSessionManager.currentUserName ?? 'Member',
+                        'reason': 'In-room profile report',
                         'reported_at': DateTime.now().toIso8601String(),
                       }),
                       'is_read': false,

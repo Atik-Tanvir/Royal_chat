@@ -22,6 +22,16 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     'mall_catalog_config',
     'fraud_alert',
     'audit_probe',
+    'user_payout_methods',
+    'withdrawal_gateways',
+    'user_report',
+    'call_rating',
+    'host_application',
+    'room_live_alert',
+    'appeal_decision',
+    'payout_decision',
+    'report_action',
+    'gem_adjust',
   };
 
   RealtimeChannel? _dmChannel;

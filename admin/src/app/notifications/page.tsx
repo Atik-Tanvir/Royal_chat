@@ -64,6 +64,13 @@ export default function NotificationsPage() {
     'user_report',
     'ban_appeal',
     'host_application',
+    'withdrawal_gateways',
+    'user_payout_methods',
+    'room_live_alert',
+    'appeal_decision',
+    'payout_decision',
+    'report_action',
+    'gem_adjust',
   ]);
 
   useEffect(() => {

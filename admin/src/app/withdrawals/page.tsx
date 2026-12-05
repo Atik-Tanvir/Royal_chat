@@ -148,7 +148,7 @@ export default function WithdrawalsPage() {
           supabase.from('profiles').select('*'),
           supabase
             .from('system_messages')
-            .select('type, content, created_at')
+            .select('type, title, content, created_at')
             .in('type', ['device_registration', 'withdrawal_gateways'])
             .order('created_at', { ascending: false }),
         ]);
@@ -171,13 +171,17 @@ export default function WithdrawalsPage() {
           sysData.forEach((row: any) => {
             try {
               const parsed = JSON.parse(row.content || '{}');
-              if (row.type === 'device_registration' && parsed.device_id && parsed.user_id) {
-                regs.push({
-                  deviceId: String(parsed.device_id),
-                  userId: String(parsed.user_id),
-                  method: parsed.method,
-                  hint: parsed.hint,
-                });
+              if (row.type === 'device_registration') {
+                const deviceId = parsed.device_id || row.title;
+                const userId = parsed.user_id || parsed.userId;
+                if (deviceId && userId) {
+                  regs.push({
+                    deviceId: String(deviceId),
+                    userId: String(userId),
+                    method: parsed.method,
+                    hint: parsed.hint,
+                  });
+                }
               } else if (row.type === 'withdrawal_gateways' && !savedGwLoaded) {
                 savedGwLoaded = true;
                 setGateways((prev) => ({ ...prev, ...parsed }));

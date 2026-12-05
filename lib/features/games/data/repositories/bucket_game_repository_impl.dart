@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/config/api_config.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/r2_config.dart';
 import '../../../../core/config/supabase_config.dart';
@@ -100,12 +101,7 @@ class BucketGameRepositoryImpl implements BucketGameRepository {
 
   Future<dynamic> _fetchFirstAvailableJson(String apiPath) async {
     final cacheBust = DateTime.now().millisecondsSinceEpoch;
-    final pathWithQuery = '$apiPath?t=$cacheBust';
-    final endpoints = <Uri>[
-      if (kIsWeb) Uri.base.resolve(pathWithQuery),
-      Uri.parse('http://localhost:4000$pathWithQuery'),
-      if (!kIsWeb) Uri.parse('http://10.0.2.2:4000$pathWithQuery'),
-    ];
+    final endpoints = ApiConfig.resolveApiEndpoints(apiPath, query: 't=$cacheBust');
 
     for (final uri in endpoints) {
       try {
@@ -193,10 +189,10 @@ class BucketGameRepositoryImpl implements BucketGameRepository {
             'id': r['id'],
             'name': r['name'],
             'description': r['description'],
-            'enabled': r['is_active'] ?? true,
+            'isActive': r['is_active'] ?? true,
             'minBet': r['min_bet'] ?? 100,
             'maxBet': r['max_bet'] ?? 10000,
-            'rtpPercent': r['rtp'] ?? 94,
+            'rtp': (r['rtp'] as num?)?.toDouble() ?? 95.0,
             'roundSeconds': r['round_seconds'] ?? 35,
             'betLockSeconds': r['bet_lock_seconds'] ?? 30,
             'multipliers': r['multipliers'] ?? const {},

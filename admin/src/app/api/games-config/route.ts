@@ -58,7 +58,7 @@ const DEFAULT_CONFIG: {
       betLockSeconds: 15,
       multipliers: {
         red: 2.0,
-        violet: 4.5,
+        violet: 5,
         green: 2.0,
         adminCommissionPercent: 5.0,
       },
