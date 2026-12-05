@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/custom_avatar.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../../../party/presentation/pages/region_selector_page.dart';
 import '../../domain/entities/leaderboard_entry.dart';
 import '../bloc/leaderboard_bloc.dart';
@@ -412,11 +413,14 @@ class _LeaderboardViewState extends State<_LeaderboardView> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(
-                    entry.isGems ? Icons.diamond : Icons.monetization_on,
-                    color: entry.isGems ? const Color(0xFF00B4D8) : const Color(0xFFF59E0B),
-                    size: 14,
-                  ),
+                  if (entry.isGems)
+                    const Icon(
+                      Icons.diamond,
+                      color: Color(0xFF00B4D8),
+                      size: 14,
+                    )
+                  else
+                    RoyalCoinIcon(size: 14),
                 ],
               ),
               const SizedBox(height: 2),
@@ -502,29 +506,10 @@ class _LeaderboardViewState extends State<_LeaderboardView> {
                               ),
                             ),
                             const SizedBox(width: 3),
-                            const Icon(Icons.monetization_on, color: Color(0xFFF59E0B), size: 12),
+                            RoyalCoinIcon(size: 12),
                           ],
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Anonymous',
-                    style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
-                  ),
-                  const SizedBox(width: 4),
-                  SizedBox(
-                    height: 26,
-                    child: FittedBox(
-                      fit: BoxFit.contain,
-                      child: Switch(
-                        value: state.isAnonymous,
-                        activeColor: const Color(0xFF10B981),
-                        onChanged: (_) {
-                          context.read<LeaderboardBloc>().add(ToggleAnonymousEvent());
-                        },
-                      ),
                     ),
                   ),
                 ],

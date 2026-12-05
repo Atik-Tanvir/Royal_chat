@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Official-style crisp vector brand logo badges for all 10 supported payment
-/// and manual payout methods. Zero external network dependency or CORS failures.
+/// Official brand logo badges for all 10 supported payment and payout methods,
+/// backed by bundled PNG assets with crisp vector fallbacks.
 class PaymentMethodLogo extends StatelessWidget {
   final String methodName;
   final double size;
@@ -12,10 +12,60 @@ class PaymentMethodLogo extends StatelessWidget {
     this.size = 38,
   });
 
+  static String? _assetPathFor(String m) {
+    if (m.contains('bkash')) return 'assets/images/payments/bkash.png';
+    if (m.contains('nagad')) return 'assets/images/payments/nagad.png';
+    if (m.contains('binance')) return 'assets/images/payments/binance_bep20.png';
+    if (m.contains('rocket')) return 'assets/images/payments/rocket.png';
+    if (m.contains('epay')) return 'assets/images/payments/epay.png';
+    if (m.contains('google')) return 'assets/images/payments/google_pay.png';
+    if (m.contains('phonepe')) return 'assets/images/payments/phonepe.png';
+    if (m.contains('paytm')) return 'assets/images/payments/paytm.png';
+    if (m.contains('pkr') || m.contains('bank')) {
+      return 'assets/images/payments/pkr_bank.png';
+    }
+    if (m.contains('easypaisa')) return 'assets/images/payments/easypaisa.png';
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = methodName.toLowerCase();
+    final assetPath = _assetPathFor(m);
 
+    if (assetPath != null) {
+      return Container(
+        width: size,
+        height: size,
+        padding: EdgeInsets.all(size * 0.13),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(size * 0.24),
+          border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.14),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Image.asset(
+          assetPath,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, __, ___) => FittedBox(
+            fit: BoxFit.contain,
+            child: _buildFallback(m),
+          ),
+        ),
+      );
+    }
+
+    return _buildFallback(m);
+  }
+
+  Widget _buildFallback(String m) {
     if (m.contains('bkash')) {
       return _logoBox(
         bg: const Color(0xFFE2136E),

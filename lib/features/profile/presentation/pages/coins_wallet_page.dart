@@ -6,7 +6,7 @@ import '../../../../core/services/meta_tracking_service.dart';
 import '../../../../core/services/payout_methods_service.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/payment_method_logo.dart';
-import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
@@ -99,7 +99,7 @@ class CoinsWalletPage extends StatelessWidget {
                             color: Colors.white,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 28),
+                          child: const RoyalCoinIcon(size: 28),
                         ),
                       ],
                     ),
@@ -164,11 +164,11 @@ class CoinsWalletPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
 
-                    // 1. Diamond Exchange
+                    // 1. Coins <-> Diamonds Converter
                     _buildTaskTile(
                       iconEmoji: '💎',
-                      title: 'Exchange Diamonds for Coins',
-                      subtitle: 'Convert earned gems at 1💎 = 10🪙 + Bonus',
+                      title: 'Coins ↔ Diamonds Converter',
+                      subtitle: 'Convert Coins ↔ Diamonds (10 🪙 = 1 💎)',
                       onTap: () {
                         DiamondConversionSheet.show(context);
                       },
@@ -187,22 +187,7 @@ class CoinsWalletPage extends StatelessWidget {
                       },
                     ),
 
-                    // 3. Bucket Prediction Game Challenge
-                    _buildTaskTile(
-                      iconEmoji: '🪣',
-                      title: 'Play Bucket Spin (8-Item)',
-                      subtitle: 'Win 2x Coins every 35s 🪙',
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const BucketPredictionGamePage(),
-                          ),
-                        );
-                      },
-                    ),
-
-                    // 4. Transaction Records
+                    // 3. Transaction Records
                     _buildTaskTile(
                       iconEmoji: '📜',
                       title: 'Recharge & Payment History',
@@ -279,7 +264,7 @@ class CoinsWalletPage extends StatelessWidget {
           trailing: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 24),
+              RoyalCoinIcon(size: 24),
               SizedBox(width: 4),
               Icon(Icons.chevron_right, color: Color(0xFF94A3B8)),
             ],
@@ -371,7 +356,7 @@ class _TopUpBottomSheet extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 16),
+                          const RoyalCoinIcon(size: 16),
                           const SizedBox(width: 4),
                           Text(
                             pkg['coins'] as String,
@@ -500,7 +485,7 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 28),
+                      const RoyalCoinIcon(size: 28),
                       const SizedBox(width: 10),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

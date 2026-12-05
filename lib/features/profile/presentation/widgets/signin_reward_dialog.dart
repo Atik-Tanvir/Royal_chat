@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
-import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
 
 class SignInRewardDialog extends StatefulWidget {
   final VoidCallback? onClaimed;
@@ -24,19 +24,24 @@ class SignInRewardDialog extends StatefulWidget {
 }
 
 class _SignInRewardDialogState extends State<SignInRewardDialog> {
-  int _signedDays = 1;
-  bool _claimedToday = false;
-  bool _isLoading = true;
+  static const String _prefMonthKey = 'royal_signin_month';
+  static const String _prefDaysKey = 'royal_signin_days';
+  static const String _prefLastDateKey = 'royal_signin_last_date';
 
-  final List<Map<String, dynamic>> _days = [
-    {'day': 'Day 1', 'coins': 2000.0, 'isSpecial': false},
-    {'day': 'Day 2', 'coins': 2500.0, 'isSpecial': false},
-    {'day': 'Day 3', 'coins': 3000.0, 'isSpecial': false},
-    {'day': 'Day 4', 'coins': 3500.0, 'isSpecial': false},
-    {'day': 'Day 5', 'coins': 4000.0, 'isSpecial': false},
-    {'day': 'Day 6', 'coins': 4500.0, 'isSpecial': false},
-    {'day': 'Day 7+', 'coins': 5000.0, 'isSpecial': true},
+  // Exact 30-day progressive coin rewards:
+  // Days 1-3 (+30), Days 4-10 (+50), Days 11-20 (+100), Days 21-30 (+200)
+  static const List<int> _monthlyRewards = [
+    50, 80, 110,
+    160, 210, 260, 310, 360, 410, 460,
+    560, 660, 760, 860, 960, 1060, 1160, 1260, 1360, 1460,
+    1660, 1860, 2060, 2260, 2460, 2660, 2860, 3060, 3260, 3460,
   ];
+
+  int _claimedCount = 0;
+  int _nextDayNumber = 1;
+  bool _claimedToday = false;
+  bool _monthCompleted = false;
+  bool _isLoading = true;
 
   @override
   void initState() {
@@ -47,25 +52,37 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
   Future<void> _loadState() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final days = prefs.getInt('royal_signin_days') ?? 0;
-      final lastDate = prefs.getString('royal_signin_last_date') ?? '';
-      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+      final now = DateTime.now();
+      final currentMonth = now.toIso8601String().substring(0, 7);
+      final todayStr = now.toIso8601String().substring(0, 10);
 
-      bool claimed = false;
-      int currentDays = days;
+      final savedMonth = prefs.getString(_prefMonthKey) ?? '';
+      int savedCount = prefs.getInt(_prefDaysKey) ?? 0;
+      String savedLastDate = prefs.getString(_prefLastDateKey) ?? '';
 
-      if (lastDate.isNotEmpty && lastDate == todayStr) {
-        claimed = true;
-        if (currentDays == 0) currentDays = 1;
+      if (savedMonth != currentMonth) {
+        savedCount = 0;
+        savedLastDate = '';
+        await prefs.setString(_prefMonthKey, currentMonth);
+        await prefs.setInt(_prefDaysKey, 0);
+        await prefs.remove(_prefLastDateKey);
       } else {
-        // Advance to next streak day (1 -> 2 -> ... -> 7 cycling)
-        currentDays = (days >= 7) ? 1 : (days + 1);
+        savedCount = savedCount.clamp(0, 30);
       }
+
+      final bool claimedToday = savedLastDate.isNotEmpty && savedLastDate == todayStr;
+      final bool monthCompleted = savedCount >= 30;
+      final int claimedCount = claimedToday ? savedCount.clamp(1, 30) : savedCount;
+      final int nextDayNumber = claimedToday
+          ? claimedCount
+          : (savedCount + 1).clamp(1, 30);
 
       if (mounted) {
         setState(() {
-          _signedDays = currentDays;
-          _claimedToday = claimed;
+          _claimedCount = claimedCount;
+          _nextDayNumber = nextDayNumber;
+          _claimedToday = claimedToday;
+          _monthCompleted = monthCompleted;
           _isLoading = false;
         });
       }
@@ -75,62 +92,78 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
   }
 
   Future<void> _claimReward() async {
-    if (_isLoading) return;
+    if (_isLoading || _claimedToday || _monthCompleted) return;
 
-    if (_claimedToday) {
-      // If already claimed today, clicking "Sign-in PK" opens Leaderboard ranking
-      Navigator.pop(context);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const LeaderboardPage(initialTabIndex: 1),
-        ),
-      );
+    final now = DateTime.now();
+    final currentMonth = now.toIso8601String().substring(0, 7);
+    final todayStr = now.toIso8601String().substring(0, 10);
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedMonth = prefs.getString(_prefMonthKey) ?? '';
+    final savedLastDate = prefs.getString(_prefLastDateKey) ?? '';
+    final savedCount = (savedMonth == currentMonth)
+        ? (prefs.getInt(_prefDaysKey) ?? 0).clamp(0, 30)
+        : 0;
+
+    if (savedMonth == currentMonth && (savedLastDate == todayStr || savedCount >= 30)) {
+      if (mounted) {
+        setState(() {
+          _claimedCount = savedCount;
+          _claimedToday = savedLastDate == todayStr;
+          _monthCompleted = savedCount >= 30;
+          _nextDayNumber = _claimedToday
+              ? savedCount.clamp(1, 30)
+              : (savedCount + 1).clamp(1, 30);
+        });
+      }
       return;
     }
 
-    final targetIndex = (_signedDays - 1).clamp(0, _days.length - 1);
-    final rewardCoins = _days[targetIndex]['coins'] as double;
-    final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+    final targetDay = (savedCount + 1).clamp(1, 30);
+    final rewardCoins = _monthlyRewards[targetDay - 1].toDouble();
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('royal_signin_days', _signedDays);
-    await prefs.setString('royal_signin_last_date', todayStr);
+    await prefs.setString(_prefMonthKey, currentMonth);
+    await prefs.setInt(_prefDaysKey, targetDay);
+    await prefs.setString(_prefLastDateKey, todayStr);
 
     if (!mounted) return;
 
     context.read<ProfileBloc>().add(
           ClaimDailyRewardEvent(
-            dayNumber: _signedDays,
+            dayNumber: targetDay,
             rewardCoins: rewardCoins,
           ),
         );
 
     setState(() {
+      _claimedCount = targetDay;
+      _nextDayNumber = targetDay;
       _claimedToday = true;
+      _monthCompleted = targetDay >= 30;
     });
 
     widget.onClaimed?.call();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('🎉 Claimed ${rewardCoins.toInt()} Coins! Signed in for Day $_signedDays.'),
+        content: Text(
+          '🎉 Claimed ${_formatCoins(rewardCoins.toInt())} Coins! Day $targetDay check-in complete.',
+        ),
         backgroundColor: const Color(0xFF10B981),
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
 
-    // After claiming, automatically open the Leaderboard/Game ranking page matching screenshot
-    await Future.delayed(const Duration(milliseconds: 600));
-    if (mounted) {
-      Navigator.pop(context);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const LeaderboardPage(initialTabIndex: 1),
-        ),
-      );
+  String get _ctaLabel {
+    if (_monthCompleted) {
+      return 'Month Completed · Resets Next Month';
     }
+    if (_claimedToday) {
+      return 'Claimed Today ✓ · Next Tomorrow';
+    }
+    final coins = _formatCoins(_monthlyRewards[_nextDayNumber - 1]);
+    return 'Claim Day $_nextDayNumber (+$coins Coins)';
   }
 
   @override
@@ -167,86 +200,81 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // "You have signed in for X days"
-                RichText(
-                  text: TextSpan(
-                    text: 'You have signed in for ',
-                    style: const TextStyle(
-                      color: Color(0xFF1E293B),
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    children: [
-                      TextSpan(
-                        text: '$_signedDays',
-                        style: const TextStyle(
-                          color: Color(0xFF10B981),
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const TextSpan(text: ' days'),
-                    ],
+                // Monthly Check-in Header & Subtitle
+                Text(
+                  'Monthly Check-in: $_claimedCount / 30 days',
+                  style: const TextStyle(
+                    color: Color(0xFF1E293B),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: 18),
-
-                // Row 1: Day 1, Day 2, Day 3, Day 4
-                Row(
-                  children: [
-                    _buildDailyCard(0),
-                    const SizedBox(width: 8),
-                    _buildDailyCard(1),
-                    const SizedBox(width: 8),
-                    _buildDailyCard(2),
-                    const SizedBox(width: 8),
-                    _buildDailyCard(3),
-                  ],
+                const SizedBox(height: 4),
+                const Text(
+                  'Resets automatically on the 1st of each month',
+                  style: TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
 
-                // Row 2: Day 5, Day 6, Day 7+
-                Row(
-                  children: [
-                    _buildDailyCard(4),
-                    const SizedBox(width: 8),
-                    _buildDailyCard(5),
-                    const SizedBox(width: 8),
-                    _buildSpecialCard(6),
-                  ],
+                // Scrollable 30-Day Monthly Reward Grid
+                SizedBox(
+                  height: 280,
+                  child: GridView.builder(
+                    padding: EdgeInsets.zero,
+                    itemCount: _monthlyRewards.length,
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 5,
+                      mainAxisSpacing: 6,
+                      crossAxisSpacing: 6,
+                      childAspectRatio: 0.78,
+                    ),
+                    itemBuilder: (context, index) => _buildDayTile(index),
+                  ),
                 ),
 
-                const SizedBox(height: 22),
+                const SizedBox(height: 16),
 
-                // Bottom Action Button: "Sign-in PK"
+                // Bottom Action Button: "Claim Daily Reward"
                 GestureDetector(
-                  onTap: _claimReward,
+                  onTap: (_claimedToday || _monthCompleted) ? null : _claimReward,
                   child: Container(
                     width: double.infinity,
-                    height: 50,
+                    height: 48,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFFA726), Color(0xFFFF7043)],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
-                      borderRadius: BorderRadius.circular(25),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF7043).withValues(alpha: 0.4),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+                      gradient: (_claimedToday || _monthCompleted)
+                          ? const LinearGradient(
+                              colors: [Color(0xFFCBD5E1), Color(0xFF94A3B8)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            )
+                          : const LinearGradient(
+                              colors: [Color(0xFFFFA726), Color(0xFFFF7043)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: (_claimedToday || _monthCompleted)
+                          ? []
+                          : [
+                              BoxShadow(
+                                color: const Color(0xFFFF7043).withValues(alpha: 0.4),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                     ),
                     alignment: Alignment.center,
                     child: Text(
-                      _claimedToday ? 'Sign-in PK (Claimed ✓)' : 'Sign-in PK',
+                      _ctaLabel,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 18,
+                        fontSize: 15,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 0.4,
+                        letterSpacing: 0.3,
                       ),
                     ),
                   ),
@@ -285,176 +313,135 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
     );
   }
 
-  Widget _buildDailyCard(int index) {
-    final item = _days[index];
-    final bool isClaimed = index < _signedDays || (index == _signedDays - 1 && _claimedToday);
-    final coins = (item['coins'] as double).toInt();
+  Widget _buildDayTile(int index) {
+    final int dayNumber = index + 1;
+    final int coins = _monthlyRewards[index];
+    final bool isClaimed = dayNumber <= _claimedCount;
+    final bool isTarget = !_claimedToday && !_monthCompleted && dayNumber == _nextDayNumber;
+    final bool isMilestone = dayNumber == 10 || dayNumber == 20 || dayNumber == 30;
 
-    return Expanded(
-      child: Container(
-        height: 84,
-        decoration: BoxDecoration(
-          color: const Color(0xFFF0FDF4),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: const Color(0xFFCCFBF1),
-            width: 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            if (isClaimed)
-              Positioned(
-                top: 0,
-                right: 0,
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF14B8A6),
-                    borderRadius: BorderRadius.only(
-                      bottomLeft: Radius.circular(12),
-                    ),
-                  ),
-                  child: const Center(
-                    child: Icon(Icons.check, size: 13, color: Colors.white),
-                  ),
-                ),
-              ),
+    final Color bgColor;
+    final Color borderColor;
+    final double borderWidth;
 
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    item['day'] as String,
-                    style: const TextStyle(
-                      color: Color(0xFF0D9488),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  _buildCoinGraphic(),
-                  const SizedBox(height: 4),
-                  Text(
-                    _formatCoins(coins),
-                    style: const TextStyle(
-                      color: Color(0xFFD97706),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+    if (isTarget) {
+      bgColor = const Color(0xFFFFF7ED);
+      borderColor = const Color(0xFFF97316);
+      borderWidth = 1.8;
+    } else if (isClaimed) {
+      bgColor = const Color(0xFFECFDF5);
+      borderColor = const Color(0xFF99F6E4);
+      borderWidth = 1.0;
+    } else if (isMilestone) {
+      bgColor = const Color(0xFFFFFBEB);
+      borderColor = const Color(0xFFFCD34D);
+      borderWidth = 1.2;
+    } else {
+      bgColor = const Color(0xFFF8FAFC);
+      borderColor = const Color(0xFFE2E8F0);
+      borderWidth = 1.0;
+    }
 
-  Widget _buildSpecialCard(int index) {
-    final item = _days[index];
-    final bool isClaimed = index < _signedDays || (index == _signedDays - 1 && _claimedToday);
-    final coins = (item['coins'] as double).toInt();
-
-    return Expanded(
-      flex: 2,
-      child: Container(
-        height: 84,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: const Color(0xFFFDE68A),
-            width: 1.2,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            if (isClaimed)
-              Positioned(
-                top: 0,
-                right: 0,
-                child: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF14B8A6),
-                    borderRadius: BorderRadius.only(
-                      bottomLeft: Radius.circular(12),
-                    ),
-                  ),
-                  child: const Center(
-                    child: Icon(Icons.check, size: 14, color: Colors.white),
-                  ),
-                ),
-              ),
-
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text(
-                    'Day 7+',
-                    style: TextStyle(
-                      color: Color(0xFFD97706),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  _buildCoinGraphic(size: 26),
-                  const SizedBox(height: 4),
-                  Text(
-                    _formatCoins(coins),
-                    style: const TextStyle(
-                      color: Color(0xFFB45309),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCoinGraphic({double size = 22}) {
     return Container(
-      width: size,
-      height: size,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: const RadialGradient(
-          colors: [Color(0xFFFFEE58), Color(0xFFFFA000)],
-          stops: [0.3, 1.0],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFFFA000).withValues(alpha: 0.4),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor, width: borderWidth),
+        boxShadow: isTarget
+            ? [
+                BoxShadow(
+                  color: const Color(0xFFF97316).withValues(alpha: 0.18),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ]
+            : null,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          if (isClaimed)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Container(
+                width: 16,
+                height: 16,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF14B8A6),
+                  borderRadius: BorderRadius.only(
+                    bottomLeft: Radius.circular(8),
+                  ),
+                ),
+                child: const Center(
+                  child: Icon(Icons.check, size: 10, color: Colors.white),
+                ),
+              ),
+            ),
+          if (isMilestone)
+            Positioned(
+              top: 0,
+              left: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF59E0B),
+                  borderRadius: BorderRadius.only(
+                    bottomRight: Radius.circular(7),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.star_rounded,
+                  size: 9,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Day $dayNumber',
+                    style: TextStyle(
+                      color: isTarget
+                          ? const Color(0xFFEA580C)
+                          : (isMilestone
+                              ? const Color(0xFFB45309)
+                              : (isClaimed
+                                  ? const Color(0xFF0D9488)
+                                  : const Color(0xFF475569))),
+                      fontSize: 9.5,
+                      fontWeight: (isTarget || isMilestone) ? FontWeight.w800 : FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 3),
+                  RoyalCoinIcon(size: 16),
+                  const SizedBox(height: 3),
+                  Text(
+                    _formatCoins(coins),
+                    style: TextStyle(
+                      color: isTarget
+                          ? const Color(0xFFC2410C)
+                          : (isMilestone
+                              ? const Color(0xFFB45309)
+                              : const Color(0xFFD97706)),
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
-        border: Border.all(color: const Color(0xFFFFF9C4), width: 1),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.pets,
-          size: size * 0.55,
-          color: const Color(0xFF78350F).withValues(alpha: 0.6),
-        ),
       ),
     );
   }
@@ -499,10 +486,10 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
             top: 40,
             child: Icon(Icons.diamond, color: Color(0xFF34D399), size: 18),
           ),
-          const Positioned(
+          Positioned(
             right: 22,
             top: 42,
-            child: Icon(Icons.monetization_on, color: Color(0xFFFBBF24), size: 18),
+            child: RoyalCoinIcon(size: 16),
           ),
           const Positioned(
             left: 54,
@@ -708,7 +695,7 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
                 ],
               ),
               child: const Text(
-                'Sign-in Reward',
+                'Claim Daily Reward',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 16,

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/currency_badge.dart';
 import '../../../../core/widgets/gemgala_background.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
 import '../bloc/profile_state.dart';
@@ -604,7 +605,7 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 12),
+                          const RoyalCoinIcon(size: 12),
                           const SizedBox(width: 3),
                           Text(
                             '+${task.rewardCoins}',

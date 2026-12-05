@@ -63,8 +63,9 @@ class _PayoutMethodsSheetState extends State<PayoutMethodsSheet> {
     return null;
   }
 
-  Future<void> _openBindEditor(PayoutMethodSpec spec) async {
+  Future<void> _openAccountEditor(PayoutMethodSpec spec) async {
     final existing = _findAccount(spec.name);
+    final isBound = existing != null;
     final accCtrl = TextEditingController(text: existing?.accountNumber ?? '');
     final nameCtrl = TextEditingController(text: existing?.holderName ?? '');
     final bankCtrl = TextEditingController(text: existing?.bankName ?? '');
@@ -97,7 +98,7 @@ class _PayoutMethodsSheetState extends State<PayoutMethodsSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Bind ${spec.name}',
+                              isBound ? 'Edit ${spec.name} Account' : 'Add ${spec.name} Account',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 17,
@@ -214,7 +215,7 @@ class _PayoutMethodsSheetState extends State<PayoutMethodsSheet> {
                       }
                     },
                     child: const Text(
-                      'Save & Bind Account',
+                      'Save Account',
                       style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
                     ),
                   ),
@@ -267,7 +268,7 @@ class _PayoutMethodsSheetState extends State<PayoutMethodsSheet> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Select & bind account details for Admin manual payout (set any as Default)',
+            'Select & add account details for Admin manual payout (set one as Default)',
             style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
           ),
           const SizedBox(height: 12),
@@ -288,7 +289,7 @@ class _PayoutMethodsSheetState extends State<PayoutMethodsSheet> {
                     if (isBound) {
                       Navigator.pop(context, bound);
                     } else {
-                      _openBindEditor(spec);
+                      _openAccountEditor(spec);
                     }
                   },
                   child: Container(
@@ -393,9 +394,9 @@ class _PayoutMethodsSheetState extends State<PayoutMethodsSheet> {
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                               ),
-                              onPressed: () => _openBindEditor(spec),
+                              onPressed: () => _openAccountEditor(spec),
                               child: Text(
-                                isBound ? 'Edit' : 'Bind',
+                                isBound ? 'Edit' : 'Add',
                                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                               ),
                             ),

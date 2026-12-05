@@ -27,5 +27,3 @@ class ChangeLeaderboardTimeframeEvent extends LeaderboardEvent {
   @override
   List<Object?> get props => [timeframe];
 }
-
-class ToggleAnonymousEvent extends LeaderboardEvent {}

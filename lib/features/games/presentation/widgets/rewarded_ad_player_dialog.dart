@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../../../profile/presentation/pages/coins_wallet_page.dart';
 import '../../domain/entities/rewarded_ad_item.dart';
 
@@ -340,7 +341,7 @@ class _RewardedAdPlayerDialogState extends State<RewardedAdPlayerDialog> {
                         widget.onClaimReward(ad);
                       }
                     : null,
-                icon: const Icon(Icons.monetization_on_rounded, size: 18),
+                icon: const RoyalCoinIcon(size: 18),
                 label: Text(
                   _isCompleted
                       ? 'Claim +${ad.rewardCoins} Coins'

@@ -58,6 +58,19 @@ class ConvertGemsToCoinsEvent extends ProfileEvent {
   List<Object?> get props => [gems, coins];
 }
 
+class ConvertCoinsToGemsEvent extends ProfileEvent {
+  final double coins;
+  final double gems;
+
+  const ConvertCoinsToGemsEvent({
+    required this.coins,
+    required this.gems,
+  });
+
+  @override
+  List<Object?> get props => [coins, gems];
+}
+
 class ClaimDailyRewardEvent extends ProfileEvent {
   final int dayNumber;
   final double rewardCoins;

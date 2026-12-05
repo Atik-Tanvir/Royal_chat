@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/services/wallet_transaction_service.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../../../profile/domain/entities/wallet_transaction.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../../../profile/presentation/bloc/profile_event.dart';
@@ -593,13 +594,7 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
                             ),
                             child: Row(
                               children: [
-                                Icon(
-                                  Icons.monetization_on,
-                                  size: 13,
-                                  color: isChipSelected
-                                      ? Colors.black87
-                                      : const Color(0xFFFFD700),
-                                ),
+                                const RoyalCoinIcon(size: 13),
                                 const SizedBox(width: 4),
                                 Text(
                                   chip >= 1000 ? '${chip ~/ 1000}K' : '$chip',
@@ -676,11 +671,7 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.monetization_on,
-                              color: Color(0xFFFFD700),
-                              size: 16,
-                            ),
+                            const RoyalCoinIcon(size: 16),
                             const SizedBox(width: 6),
                             Text(
                               balanceStr,

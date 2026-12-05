@@ -5,6 +5,7 @@ import '../../../../core/constants/app_text_styles.dart';
 import '../../../../core/services/livekit_audio_service.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../../domain/entities/party_room.dart';
 import '../widgets/lucky_race_game_drawer.dart';
 import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
@@ -2762,7 +2763,7 @@ class _GiftBottomSheetState extends State<_GiftBottomSheet> {
                       : coins.toInt().toString();
                   return Row(
                     children: [
-                      const Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 16),
+                      const RoyalCoinIcon(size: 16),
                       const SizedBox(width: 4),
                       Text(
                         coinStr,
@@ -2813,7 +2814,7 @@ class _GiftBottomSheetState extends State<_GiftBottomSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 11),
+                          const RoyalCoinIcon(size: 11),
                           const SizedBox(width: 2),
                           Text(
                             '${g['cost']}',

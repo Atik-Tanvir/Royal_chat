@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/currency_badge.dart';
 import '../../../../core/widgets/gemgala_background.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
 import '../bloc/profile_state.dart';
@@ -350,7 +351,7 @@ class _BackpackStorePageState extends State<BackpackStorePage>
                   const Text('Price (${'30 Days'})', style: TextStyle(color: Colors.white54, fontSize: 12)),
                   Row(
                     children: [
-                      const Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 16),
+                      const RoyalCoinIcon(size: 16),
                       const SizedBox(width: 4),
                       Text(
                         '${item.coinPrice}',
@@ -647,7 +648,7 @@ class _BackpackStorePageState extends State<BackpackStorePage>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${preview.duration}',
+                      preview.duration,
                       style: const TextStyle(color: Colors.white54, fontSize: 10),
                     ),
                   ],
@@ -910,7 +911,7 @@ class _BackpackStorePageState extends State<BackpackStorePage>
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const Icon(Icons.monetization_on, color: Colors.black, size: 13),
+                                  const RoyalCoinIcon(size: 13),
                                   const SizedBox(width: 4),
                                   Text(
                                     '${item.coinPrice}',

@@ -4,13 +4,13 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 import '../../../../core/widgets/gemgala_background.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
 import '../bloc/profile_state.dart';
 import '../../domain/entities/user_profile.dart';
 import '../widgets/wallet_card_widget.dart';
-import '../widgets/withdrawal_ticker_widget.dart';
 import '../widgets/signin_reward_dialog.dart';
 import 'coins_wallet_page.dart';
 import 'user_detail_page.dart';
@@ -20,7 +20,6 @@ import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
 import 'account_security_page.dart';
 import 'task_center_page.dart';
 import 'backpack_store_page.dart';
-import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
 import '../../../moments/presentation/pages/social_profile_page.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/payout_methods_sheet.dart';
@@ -47,8 +46,6 @@ class ProfileTabPage extends StatelessWidget {
                 _buildSocialStats(profile),
                 const SizedBox(height: 24),
                 _buildWalletSection(context, profile),
-                const SizedBox(height: 14),
-                WithdrawalTickerWidget(text: state.recentWithdrawalText),
                 const SizedBox(height: 16),
                 _buildFirstRechargeBanner(context),
                 const SizedBox(height: 16),
@@ -290,6 +287,10 @@ class ProfileTabPage extends StatelessWidget {
   }
 
   Widget _buildWalletSection(BuildContext context, UserProfile profile) {
+    final withdrawableUsd = profile.gemBalance / 1000.0;
+    final coinsUsd = profile.coinBalance * 0.0001;
+    final totalUsd = withdrawableUsd + coinsUsd;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -332,6 +333,7 @@ class ProfileTabPage extends StatelessWidget {
             WalletCardWidget(
               type: WalletCardType.gem,
               amount: profile.formattedGems,
+              subLabel: '\$${withdrawableUsd.toStringAsFixed(2)} USD',
               onTap: () {
                 _showWithdrawModal(context);
               },
@@ -340,6 +342,7 @@ class ProfileTabPage extends StatelessWidget {
             WalletCardWidget(
               type: WalletCardType.coin,
               amount: profile.formattedCoins,
+              subLabel: '\$${coinsUsd.toStringAsFixed(2)} USD',
               onTap: () {
                 Navigator.push(
                   context,
@@ -348,6 +351,63 @@ class ProfileTabPage extends StatelessWidget {
               },
             ),
           ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.gemEmerald.withValues(alpha: 0.35)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Total Balance',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    '\$${totalUsd.toStringAsFixed(2)} USD',
+                    style: const TextStyle(
+                      color: AppColors.gemCyan,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Withdrawable (Diamonds): \$${withdrawableUsd.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      color: AppColors.gemEmerald,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    'Coins Value: \$${coinsUsd.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      color: AppColors.goldCoin,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -392,7 +452,7 @@ class ProfileTabPage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(Icons.monetization_on, color: AppColors.goldCoin, size: 16),
+                const RoyalCoinIcon(size: 16),
               ],
             ),
             const SizedBox(height: 12),
@@ -401,7 +461,7 @@ class ProfileTabPage extends StatelessWidget {
               children: [
                 _buildBundleItem(icon: Icons.card_giftcard, label: '\$1', isSpecial: true),
                 const Text('+', style: TextStyle(color: Colors.white70, fontSize: 18)),
-                _buildBundleItem(icon: Icons.monetization_on, label: '796.2K'),
+                _buildBundleItem(customIcon: const RoyalCoinIcon(size: 22), label: '796.2K'),
                 const Text('+', style: TextStyle(color: Colors.white70, fontSize: 18)),
                 _buildBundleItem(icon: Icons.diamond, label: 'LV1'),
                 const Text('+', style: TextStyle(color: Colors.white70, fontSize: 18)),
@@ -414,7 +474,7 @@ class ProfileTabPage extends StatelessWidget {
     );
   }
 
-  Widget _buildBundleItem({required IconData icon, required String label, bool isSpecial = false}) {
+  Widget _buildBundleItem({IconData? icon, Widget? customIcon, required String label, bool isSpecial = false}) {
     return Container(
       width: 60,
       height: 60,
@@ -425,7 +485,7 @@ class ProfileTabPage extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: isSpecial ? AppColors.accentRed : AppColors.goldCoin, size: 22),
+          customIcon ?? Icon(icon, color: isSpecial ? AppColors.accentRed : AppColors.goldCoin, size: 22),
           const SizedBox(height: 2),
           Text(
             label,
@@ -460,15 +520,12 @@ class ProfileTabPage extends StatelessWidget {
         const SizedBox(width: 10),
         _buildFeatureCard(
           context: context,
-          icon: Icons.gamepad_rounded,
-          title: 'Bucket Spin',
-          subtitle: 'Win 2x 🪣',
+          icon: Icons.currency_exchange_rounded,
+          title: 'Convert',
+          subtitle: '🪙 ↔ 💎',
           color: const Color(0xFFF59E0B),
           onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const BucketPredictionGamePage()),
-            );
+            DiamondConversionSheet.show(context);
           },
         ),
         const SizedBox(width: 10),
@@ -611,9 +668,34 @@ class ProfileTabPage extends StatelessWidget {
           ),
           Divider(color: Colors.white.withOpacity(0.06), height: 1),
           _buildMenuItem(
+            icon: Icons.account_balance_wallet_rounded,
+            iconColor: AppColors.gemCyan,
+            title: 'Withdrawal',
+            trailingWidget: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.gemEmerald.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.gemEmerald, width: 0.8),
+                  ),
+                  child: const Text(
+                    'Min \$5.00',
+                    style: TextStyle(color: AppColors.gemEmerald, fontSize: 10, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: Colors.white54, size: 20),
+              ],
+            ),
+            onTap: () => _showWithdrawModal(context),
+          ),
+          Divider(color: Colors.white.withOpacity(0.06), height: 1),
+          _buildMenuItem(
             icon: Icons.account_balance_wallet_outlined,
             iconColor: AppColors.gemEmerald,
-            title: 'Payout Methods (Bind & Default)',
+            title: 'Payout Methods (Default & Saved)',
             onTap: () async {
               final existing = await PayoutMethodsService.loadBoundAccounts();
               if (!context.mounted) return;
@@ -661,7 +743,7 @@ class ProfileTabPage extends StatelessWidget {
           _buildMenuItem(
             icon: Icons.verified_user_rounded,
             iconColor: AppColors.gemCyan,
-            title: 'Top Offers & Rankings',
+            title: 'Rankings & Leaderboard',
             onTap: () {
               Navigator.push(
                 context,
@@ -745,7 +827,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
   final TextEditingController _accountController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _bankNameController = TextEditingController();
-  final TextEditingController _gemsController = TextEditingController(text: '5000');
+  final TextEditingController _usdController = TextEditingController(text: '5.00');
   List<BoundPayoutAccount> _boundAccounts = [];
   bool _saveAsDefault = true;
 
@@ -755,20 +837,39 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
     _loadSavedMethods();
   }
 
+  BoundPayoutAccount? get _defaultAccount {
+    for (final a in _boundAccounts) {
+      if (a.isDefault) return a;
+    }
+    return null;
+  }
+
   Future<void> _loadSavedMethods() async {
     final loaded = await PayoutMethodsService.loadBoundAccounts();
     if (!mounted) return;
     setState(() {
       _boundAccounts = loaded;
-      if (loaded.isNotEmpty) {
-        final def = loaded.firstWhere(
-          (a) => a.isDefault,
-          orElse: () => loaded.first,
-        );
+      final def = _defaultAccount;
+      if (def != null) {
         _selectedGateway = def.methodName;
         _applyBoundAccountFields(def);
       }
     });
+  }
+
+  Future<void> _openPayoutMethodsSheet() async {
+    final chosen = await PayoutMethodsSheet.show(
+      context,
+      initialAccounts: _boundAccounts,
+      selectedMethod: _selectedGateway,
+    );
+    await _loadSavedMethods();
+    if (chosen != null && mounted) {
+      setState(() {
+        _selectedGateway = chosen.methodName;
+        _applyBoundAccountFields(chosen);
+      });
+    }
   }
 
   BoundPayoutAccount? _boundFor(String method) {
@@ -796,7 +897,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
     _accountController.dispose();
     _nameController.dispose();
     _bankNameController.dispose();
-    _gemsController.dispose();
+    _usdController.dispose();
     super.dispose();
   }
 
@@ -805,17 +906,27 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
     return BlocBuilder<ProfileBloc, ProfileState>(
       builder: (context, state) {
         final currentGems = state.profile.gemBalance;
+        final currentCoins = state.profile.coinBalance;
+        final double availableUsd = currentGems / 1000.0;
+        final double maxWithdrawableUsd = (currentGems / 10.0).floorToDouble() / 100.0;
+        final double coinsUsd = currentCoins * 0.0001;
+        final double totalUsd = availableUsd + coinsUsd;
+
         final spec = PayoutMethodsService.specFor(_selectedGateway);
-        final double gemsToWithdraw = double.tryParse(_gemsController.text) ?? 5000.0;
-        final double usdAmount = gemsToWithdraw / 1000.0;
+        final double usdAmount = double.tryParse(_usdController.text.trim()) ?? 0.0;
+        final double gemsToWithdraw = (usdAmount * 1000.0).roundToDouble();
         final double localCurrencyAmount = usdAmount * spec.usdExchangeRate;
         final String localCurrencySymbol = spec.currencySymbol;
         final String localCurrencyCode = spec.currencyCode;
         final bool hasMinBalance = currentGems >= 5000.0;
+        final defaultAcc = _defaultAccount;
+        final bool hasDefaultMethod = defaultAcc != null;
+        final bool canSubmit = hasMinBalance && hasDefaultMethod;
+
         final isUsdOrCrypto = spec.currencyCode == 'USD' || spec.currencyCode == 'USDT';
         final formattedLocal = isUsdOrCrypto
-            ? '${localCurrencySymbol}${localCurrencyAmount.toStringAsFixed(2)} $localCurrencyCode'
-            : '${localCurrencySymbol}${localCurrencyAmount.toStringAsFixed(0)} $localCurrencyCode';
+            ? '$localCurrencySymbol${localCurrencyAmount.toStringAsFixed(2)} $localCurrencyCode'
+            : '$localCurrencySymbol${localCurrencyAmount.toStringAsFixed(0)} $localCurrencyCode';
 
         return Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -837,7 +948,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                         children: [
                           const Icon(Icons.account_balance_wallet_rounded, color: AppColors.gemCyan, size: 22),
                           const SizedBox(width: 8),
-                          Text('Withdraw Gems to Cash', style: AppTextStyles.titleBold.copyWith(color: AppColors.gemCyan)),
+                          Text('Withdraw Cash (\$ USD)', style: AppTextStyles.titleBold.copyWith(color: AppColors.gemCyan)),
                         ],
                       ),
                       IconButton(
@@ -846,14 +957,52 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Your Balance: ${currentGems.toInt()} Gems (~ \$${(currentGems / 1000).toStringAsFixed(2)})',
-                    style: const TextStyle(color: AppColors.goldCoin, fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
 
-                  // Quick Action Bar: Exchange to Coins & Payout History
+                  // Total Account Balance & Withdrawable Balance Card
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.black26,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.gemEmerald.withValues(alpha: 0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Total Account Balance:',
+                              style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            Text(
+                              '\$${totalUsd.toStringAsFixed(2)} USD',
+                              style: const TextStyle(color: AppColors.goldCoin, fontWeight: FontWeight.w900, fontSize: 14),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Withdrawable Balance:',
+                              style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            Text(
+                              '\$${availableUsd.toStringAsFixed(2)} USD (${currentGems.toInt()} 💎)',
+                              style: const TextStyle(color: AppColors.gemCyan, fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Quick Action Bar: Convert Coins -> Diamonds & Payout History
                   Row(
                     children: [
                       Expanded(
@@ -862,41 +1011,93 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             foregroundColor: AppColors.gemCyan,
                             side: const BorderSide(color: AppColors.gemCyan),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
                           ),
-                          icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                          label: const Text('Exchange to Coins', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          icon: const Icon(Icons.currency_exchange_rounded, size: 16),
+                          label: const Text(
+                            'Convert Coins → Diamonds',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           onPressed: () {
                             Navigator.pop(context);
-                            DiamondConversionSheet.show(context);
+                            DiamondConversionSheet.show(context, initialTab: 0);
                           },
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.goldCoin,
-                            side: const BorderSide(color: AppColors.goldCoin),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                          ),
-                          icon: const Icon(Icons.history_rounded, size: 18),
-                          label: const Text('Payout History', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                          onPressed: () {
-                            Navigator.pop(context);
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const WalletTransactionsPage(initialTabIndex: 2),
-                              ),
-                            );
-                          },
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.goldCoin,
+                          side: const BorderSide(color: AppColors.goldCoin),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
                         ),
+                        icon: const Icon(Icons.history_rounded, size: 16),
+                        label: const Text('History', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const WalletTransactionsPage(initialTabIndex: 2),
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
+
+                  // Require Default Payout Method Notice
+                  if (!hasDefaultMethod)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.65), width: 1.2),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.account_balance_rounded, color: Color(0xFFF59E0B), size: 20),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Set a default payout method first before submitting a withdrawal request',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFF59E0B),
+                              foregroundColor: Colors.black,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            icon: const Icon(Icons.add_card_rounded, size: 18),
+                            label: const Text(
+                              'Add & Set Default Method',
+                              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                            ),
+                            onPressed: _openPayoutMethodsSheet,
+                          ),
+                        ],
+                      ),
+                    ),
 
                   // Under-minimum balance warning
                   if (!hasMinBalance)
@@ -915,9 +1116,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Minimum payout is \$5.00 USD (5,000 Gems). Your balance is ${currentGems.toInt()} Gems (\$' +
-                                  (currentGems / 1000).toStringAsFixed(2) +
-                                  '). Earn more diamonds in party rooms before requesting a withdrawal.',
+                              'Minimum payout is \$5.00 USD (5,000 Diamonds). Your withdrawable balance is \$${availableUsd.toStringAsFixed(2)} (${currentGems.toInt()} 💎). Convert coins or earn more diamonds first.',
                               style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.3),
                             ),
                           ),
@@ -925,26 +1124,13 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                       ),
                     ),
 
-                  // Unified Payment Method Dropdown (Official Logos, Bound & Default support)
+                  // Unified Payment Method Dropdown (Official Logos, Saved & Default support)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text('Payment Method', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
                       GestureDetector(
-                        onTap: () async {
-                          final chosen = await PayoutMethodsSheet.show(
-                            context,
-                            initialAccounts: _boundAccounts,
-                            selectedMethod: _selectedGateway,
-                          );
-                          await _loadSavedMethods();
-                          if (chosen != null && mounted) {
-                            setState(() {
-                              _selectedGateway = chosen.methodName;
-                              _applyBoundAccountFields(chosen);
-                            });
-                          }
-                        },
+                        onTap: _openPayoutMethodsSheet,
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
@@ -953,7 +1139,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             border: Border.all(color: AppColors.gemEmerald.withValues(alpha: 0.5)),
                           ),
                           child: const Text(
-                            'Manage / Bind Methods',
+                            'Manage / Set Default',
                             style: TextStyle(
                               color: AppColors.gemEmerald,
                               fontSize: 11,
@@ -1110,16 +1296,46 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                   ),
                   const SizedBox(height: 6),
 
-                  // Gems Input
+                  // Withdrawal Amount ($ USD) Input + MAX button
                   TextField(
-                    controller: _gemsController,
-                    keyboardType: TextInputType.number,
-                    style: const TextStyle(color: Colors.white),
+                    controller: _usdController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      labelText: 'Gems Amount (Min: 5,000 = \$5.00 USD)',
+                      labelText: 'Withdrawal Amount (\$ USD • Min \$5.00)',
                       labelStyle: const TextStyle(color: Colors.white60, fontSize: 13),
-                      helperText: 'Payout: \$${usdAmount.toStringAsFixed(2)} USD  ≈  $formattedLocal (${spec.feeLabel})',
+                      prefixText: '\$ ',
+                      prefixStyle: const TextStyle(color: AppColors.gemEmerald, fontWeight: FontWeight.bold, fontSize: 15),
+                      suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                      suffixIcon: Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () {
+                            setState(() {
+                              _usdController.text = maxWithdrawableUsd.toStringAsFixed(2);
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: AppColors.gemEmerald,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'MAX',
+                              style: TextStyle(
+                                color: Colors.black,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      helperText:
+                          '${gemsToWithdraw.toInt()} 💎  ≈  $formattedLocal (1 USD = 1,000 💎 • ${spec.feeLabel})',
                       helperStyle: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold),
                       filled: true,
                       fillColor: Colors.black26,
@@ -1145,23 +1361,25 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
 
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: hasMinBalance ? AppColors.gemEmerald : Colors.white24,
+                      backgroundColor: canSubmit ? AppColors.gemEmerald : Colors.white24,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    onPressed: !hasMinBalance
+                    onPressed: !canSubmit
                         ? null
                         : () async {
-                            final gems = double.tryParse(_gemsController.text) ?? 0;
-                            if (gems < 5000) {
+                            final usd = double.tryParse(_usdController.text.trim()) ?? 0.0;
+                            if (usd < 5.0) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Minimum withdrawal is strictly 5,000 Gems (\$5.00 USD)'),
+                                  content: Text('Minimum withdrawal is strictly \$5.00 USD (5,000 Diamonds)'),
                                   backgroundColor: Colors.redAccent,
                                 ),
                               );
                               return;
                             }
+
+                            final gems = (usd * 1000.0).roundToDouble();
 
                             final validationErr = PayoutMethodsService.validateAccount(
                               methodName: _selectedGateway,
@@ -1182,7 +1400,9 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             if (currentGems < gems) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text('Insufficient gem balance. You have ${currentGems.toInt()} Gems.'),
+                                  content: Text(
+                                    'Insufficient diamond balance. Max withdrawable is \$${maxWithdrawableUsd.toStringAsFixed(2)} (${currentGems.toInt()} 💎).',
+                                  ),
                                   backgroundColor: Colors.redAccent,
                                 ),
                               );
@@ -1193,7 +1413,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             final holderName = _nameController.text.trim();
                             final bankName = _bankNameController.text.trim();
 
-                            // Persist bound payout account & optional default flag
+                            // Persist saved payout account & optional default flag
                             await PayoutMethodsService.saveBoundAccount(
                               BoundPayoutAccount(
                                 methodName: _selectedGateway,
@@ -1222,7 +1442,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             Navigator.pop(context);
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Withdrawal request for \$${usdAmount.toStringAsFixed(2)} USD via $_selectedGateway submitted!'),
+                                content: Text('Withdrawal request for \$${usd.toStringAsFixed(2)} USD via $_selectedGateway submitted!'),
                                 backgroundColor: AppColors.gemEmerald,
                                 action: SnackBarAction(
                                   label: 'Track Status',
@@ -1240,11 +1460,13 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             );
                           },
                     child: Text(
-                      hasMinBalance
-                          ? 'Submit Withdrawal Request (\$${usdAmount.toStringAsFixed(2)})'
-                          : 'Requires at least \$5.00 USD (5,000 Gems)',
+                      !hasDefaultMethod
+                          ? 'Set Default Payout Method First'
+                          : !hasMinBalance
+                              ? 'Requires at least \$5.00 USD (5,000 💎)'
+                              : 'Submit Withdrawal Request (\$${usdAmount.toStringAsFixed(2)})',
                       style: TextStyle(
-                        color: hasMinBalance ? Colors.black : Colors.white60,
+                        color: canSubmit ? Colors.black : Colors.white60,
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
                       ),

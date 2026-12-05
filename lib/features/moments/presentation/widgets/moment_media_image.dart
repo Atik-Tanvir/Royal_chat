@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/config/r2_config.dart';
 
@@ -55,36 +56,37 @@ class MomentMediaImage extends StatelessWidget {
     } else if (source.trim().isEmpty) {
       child = _buildFallbackArtwork('media');
     } else {
-      child = Image.network(
-        R2Config.getWebSafeUrl(source),
+      child = CachedNetworkImage(
+        imageUrl: R2Config.getWebSafeUrl(source),
         width: width,
         height: height,
         fit: fit,
-        loadingBuilder: (context, childWidget, loadingProgress) {
-          if (loadingProgress == null) return childWidget;
-          return Container(
-            width: width,
-            height: height,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFFE9F5EC), Color(0xFFD4ECDC)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+        memCacheWidth: (width != null && width!.isFinite)
+            ? (width! * 2).toInt().clamp(180, 900)
+            : 720,
+        fadeInDuration: const Duration(milliseconds: 120),
+        placeholder: (_, __) => Container(
+          width: width,
+          height: height,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFE9F5EC), Color(0xFFD4ECDC)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: const Center(
+            child: SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: Color(0xFF1F7A52),
               ),
             ),
-            child: const Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.2,
-                  color: Color(0xFF1F7A52),
-                ),
-              ),
-            ),
-          );
-        },
-        errorBuilder: (_, __, ___) => _buildFallbackArtwork(source),
+          ),
+        ),
+        errorWidget: (_, __, ___) => _buildFallbackArtwork(source),
       );
     }
 

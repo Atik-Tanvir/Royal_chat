@@ -16,7 +16,6 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
             currentType: LeaderboardType.wealth,
             currentTimeframe: LeaderboardTimeframe.daily,
             entries: [],
-            isAnonymous: false,
             myRank: 1,
             myBalance: '0 🪙',
           ),
@@ -24,7 +23,6 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
     on<LoadLeaderboardEvent>(_onLoadLeaderboard);
     on<ChangeLeaderboardTypeEvent>(_onChangeType);
     on<ChangeLeaderboardTimeframeEvent>(_onChangeTimeframe);
-    on<ToggleAnonymousEvent>(_onToggleAnonymous);
 
     // Initial dynamic load from Supabase
     add(LoadLeaderboardEvent());
@@ -154,9 +152,5 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
     }
 
     return (entries.length + 1, '0 ${isCharm ? '💎' : '🪙'}');
-  }
-
-  void _onToggleAnonymous(ToggleAnonymousEvent event, Emitter<LeaderboardState> emit) {
-    emit(state.copyWith(isAnonymous: !state.isAnonymous));
   }
 }

@@ -20,6 +20,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<RechargeCoinsEvent>(_onRechargeCoins);
     on<WithdrawGemsEvent>(_onWithdrawGems);
     on<ConvertGemsToCoinsEvent>(_onConvertGemsToCoins);
+    on<ConvertCoinsToGemsEvent>(_onConvertCoinsToGems);
     on<ClaimDailyRewardEvent>(_onClaimDailyReward);
     on<ProfileBalancesUpdatedFromRealtimeEvent>(_onProfileBalancesUpdatedFromRealtime);
     on<UpdateProfileDetailsEvent>(_onUpdateProfileDetails);
@@ -365,6 +366,51 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         add(LoadTransactionsEvent());
       } catch (e) {
         debugPrint('[ProfileBloc] Conversion error: $e');
+      }
+    }
+  }
+
+  Future<void> _onConvertCoinsToGems(
+    ConvertCoinsToGemsEvent event,
+    Emitter<ProfileState> emit,
+  ) async {
+    if (state.profile.coinBalance >= event.coins && event.coins > 0) {
+      final newCoins = state.profile.coinBalance - event.coins;
+      final newGems = state.profile.gemBalance + event.gems;
+      final updatedProfile = _cloneProfileWith(
+        coinBalance: newCoins,
+        gemBalance: newGems,
+      );
+      emit(state.copyWith(profile: updatedProfile));
+
+      try {
+        await SupabaseConfig.client.from('profiles').update({
+          'coin_balance': newCoins,
+          'gem_balance': newGems,
+        }).eq('id', state.profile.userId);
+
+        final tx = WalletTransaction(
+          id: 'EX-${DateTime.now().millisecondsSinceEpoch}',
+          userId: state.profile.userId,
+          type: 'conversion',
+          title: 'Exchange ${event.coins.toInt()} Coins to ${event.gems.toInt()} Diamonds',
+          amount: event.gems,
+          currency: 'gem',
+          status: 'Completed',
+          gateway: 'Coin Converter',
+          createdAt: DateTime.now(),
+        );
+        await WalletTransactionService.recordTransaction(tx);
+        await WalletTransactionService.recordSupabaseCoinTransaction(
+          userId: state.profile.userId,
+          type: 'conversion',
+          amount: -event.coins,
+          balanceAfter: newCoins,
+          description: 'Converted ${event.coins.toInt()} Coins to ${event.gems.toInt()} Diamonds',
+        );
+        add(LoadTransactionsEvent());
+      } catch (e) {
+        debugPrint('[ProfileBloc] Coin-to-Diamond conversion error: $e');
       }
     }
   }

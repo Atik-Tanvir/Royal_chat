@@ -20,25 +20,39 @@ class MomentsRepositoryImpl implements MomentsRepository {
   static const String _profilesKey = 'gamegala_social_profiles_v2';
   static const String _commentsIndexKey = 'gamegala_moments_comment_ids_v2';
   static const String _commentsPrefix = 'royal_comments_';
+  static final RegExp _legacyBrandRegex =
+      RegExp(r'gamegala', caseSensitive: false);
+
+  static String _sanitizeBrandText(String value) =>
+      value.replaceAll(_legacyBrandRegex, 'Royal Chat Live');
 
   @override
   Future<List<MomentPost>> loadPosts() async {
     final prefs = await SharedPreferences.getInstance();
     final likedIds = await loadLikedPostIds();
     List<MomentPost> localPosts = [];
+    bool postsSanitized = false;
 
     final cachedRaw = prefs.getString(_postsKey);
     if (cachedRaw != null && cachedRaw.isNotEmpty) {
       try {
         final decoded = jsonDecode(cachedRaw) as List<dynamic>;
-        localPosts = decoded
-            .map((e) => MomentPost.fromJson(Map<String, dynamic>.from(e)))
-            .toList();
+        localPosts = decoded.map((e) {
+          final post = MomentPost.fromJson(Map<String, dynamic>.from(e));
+          final cleanedContent = _sanitizeBrandText(post.content);
+          if (cleanedContent != post.content) {
+            postsSanitized = true;
+            return post.copyWith(content: cleanedContent);
+          }
+          return post;
+        }).toList();
       } catch (_) {}
     }
 
     if (localPosts.isEmpty) {
       localPosts = _buildStarterPosts();
+      await savePosts(localPosts);
+    } else if (postsSanitized) {
       await savePosts(localPosts);
     }
 
@@ -63,7 +77,7 @@ class MomentsRepositoryImpl implements MomentsRepository {
               'royal_avatar://${_initialsFor(m['author_name']?.toString() ?? 'PL')}:1F7A52',
           countryFlag: m['country_flag']?.toString() ?? '🇧🇩',
           authorLevel: (m['author_level'] as num?)?.toInt() ?? 10,
-          content: m['content']?.toString() ?? '',
+          content: _sanitizeBrandText(m['content']?.toString() ?? ''),
           imageUrls: List<String>.from(m['media_urls'] ?? m['image_urls'] ?? const []),
           createdAt: DateTime.tryParse(m['created_at']?.toString() ?? '') ??
               DateTime.now(),
@@ -424,23 +438,35 @@ class MomentsRepositoryImpl implements MomentsRepository {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_profilesKey);
     final profiles = <String, SocialProfileDetails>{};
+    bool profilesChanged = false;
 
     if (raw != null && raw.isNotEmpty) {
       try {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         for (final entry in decoded.entries) {
-          profiles[entry.key] = SocialProfileDetails.fromJson(
+          var profile = SocialProfileDetails.fromJson(
             Map<String, dynamic>.from(entry.value),
           );
+          final cleanedBio = _sanitizeBrandText(profile.bio);
+          if (cleanedBio != profile.bio) {
+            profile = profile.copyWith(bio: cleanedBio);
+            profilesChanged = true;
+          }
+          profiles[entry.key] = profile;
         }
       } catch (_) {}
     }
 
     for (final entry in _starterProfiles().entries) {
-      profiles.putIfAbsent(entry.key, () => entry.value);
+      if (!profiles.containsKey(entry.key)) {
+        profiles[entry.key] = entry.value;
+        profilesChanged = true;
+      }
     }
 
-    await saveSocialProfiles(profiles);
+    if (profilesChanged) {
+      await saveSocialProfiles(profiles);
+    }
     return profiles;
   }
 

@@ -45,7 +45,7 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
           ],
         ),
         content: const Text(
-          'Are you sure you want to log out?\n\nNote: This device remains locked to your single account — switching to or creating a different account on this device is not permitted.',
+          'Log out of your current session?',
           style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.45),
         ),
         actions: [
@@ -120,10 +120,10 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
                 const Row(
                   children: [
                     Icon(Icons.verified_user_rounded,
-                        color: AppColors.gemEmerald, size: 20),
+                        color: AppColors.gemEmerald, size: 18),
                     SizedBox(width: 8),
                     Text(
-                      'Single-Account Device Lock Active',
+                      'Account Identity',
                       style: TextStyle(
                         color: AppColors.gemEmerald,
                         fontWeight: FontWeight.bold,
@@ -132,21 +132,12 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'For account safety and fair rewards, only 1 account is permitted per device. Account switching is disabled.',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    height: 1.4,
-                  ),
-                ),
-                const Divider(color: Colors.white12, height: 24),
+                const Divider(color: Colors.white12, height: 20),
                 _infoRow('Account Name', profile.nickname),
                 const SizedBox(height: 8),
                 _infoRow('Account ID', uid, copyable: true),
                 const SizedBox(height: 8),
-                _infoRow('Login Identifier', email),
+                _infoRow('Login Method', email),
               ],
             ),
           ),

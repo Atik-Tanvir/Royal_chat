@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../config/r2_config.dart';
 import '../constants/app_colors.dart';
@@ -138,27 +139,26 @@ class CustomAvatar extends StatelessWidget {
       return _buildRoyalMonogram(src, diameter);
     }
 
-    return Image.network(
-      R2Config.getWebSafeUrl(src),
+    return CachedNetworkImage(
+      imageUrl: R2Config.getWebSafeUrl(src),
       width: diameter,
       height: diameter,
       fit: BoxFit.cover,
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
-        return Container(
-          width: diameter,
-          height: diameter,
-          color: AppColors.bgMidGreen,
-          child: const Center(
-            child: SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+      memCacheWidth: (diameter * 2).toInt().clamp(96, 360),
+      fadeInDuration: const Duration(milliseconds: 100),
+      placeholder: (_, __) => Container(
+        width: diameter,
+        height: diameter,
+        color: AppColors.bgMidGreen,
+        child: const Center(
+          child: SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
           ),
-        );
-      },
-      errorBuilder: (_, __, ___) => _buildFallback(),
+        ),
+      ),
+      errorWidget: (_, __, ___) => _buildFallback(),
     );
   }
 

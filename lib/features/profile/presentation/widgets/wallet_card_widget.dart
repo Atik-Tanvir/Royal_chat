@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../../core/widgets/royal_coin_icon.dart';
 
 enum WalletCardType { gem, coin }
 
@@ -8,12 +9,14 @@ class WalletCardWidget extends StatelessWidget {
   final WalletCardType type;
   final String amount;
   final VoidCallback onTap;
+  final String? subLabel;
 
   const WalletCardWidget({
     super.key,
     required this.type,
     required this.amount,
     required this.onTap,
+    this.subLabel,
   });
 
   @override
@@ -24,7 +27,7 @@ class WalletCardWidget extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          height: 110,
+          height: subLabel != null ? 122 : 110,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             gradient: LinearGradient(
@@ -96,21 +99,7 @@ class WalletCardWidget extends StatelessWidget {
                               color: AppColors.gemCyan,
                               size: 32,
                             )
-                          : Container(
-                              width: 34,
-                              height: 34,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: LinearGradient(
-                                  colors: [Color(0xFFFFE082), Color(0xFFFFB300)],
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.monetization_on_rounded,
-                                color: Color(0xFFB87818),
-                                size: 22,
-                              ),
-                            ),
+                          : const RoyalCoinIcon(size: 28),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -128,6 +117,24 @@ class WalletCardWidget extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (subLabel != null && subLabel!.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        subLabel!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
