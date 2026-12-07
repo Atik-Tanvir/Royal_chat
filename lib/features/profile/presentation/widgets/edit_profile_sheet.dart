@@ -217,63 +217,66 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
   void _showLanguagePickerDialog() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF07241D),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Select App Language',
-                      style: TextStyle(color: AppColors.goldCoin, fontSize: 16, fontWeight: FontWeight.bold),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white70),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(color: Colors.white12, height: 1),
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: EditProfileSheet.supportedLanguages.length,
-                  separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1),
-                  itemBuilder: (_, index) {
-                    final item = EditProfileSheet.supportedLanguages[index];
-                    final isSelected = item['name'] == _selectedLanguage;
-                    return ListTile(
-                      leading: Text(item['flag'] ?? '', style: const TextStyle(fontSize: 24)),
-                      title: Text(
-                        '${item['name']} (${item['native']})',
-                        style: TextStyle(
-                          color: isSelected ? AppColors.goldCoin : Colors.white,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        ),
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.55,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Select App Language',
+                        style: TextStyle(color: AppColors.goldCoin, fontSize: 16, fontWeight: FontWeight.bold),
                       ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_circle_rounded, color: AppColors.goldCoin)
-                          : null,
-                      onTap: () {
-                        setState(() {
-                          _selectedLanguage = item['name'] ?? 'English';
-                        });
-                        Navigator.pop(ctx);
-                      },
-                    );
-                  },
+                      IconButton(
+                        icon: const Icon(Icons.close, color: Colors.white70),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                const Divider(color: Colors.white12, height: 1),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: EditProfileSheet.supportedLanguages.length,
+                    separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1),
+                    itemBuilder: (_, index) {
+                      final item = EditProfileSheet.supportedLanguages[index];
+                      final isSelected = item['name'] == _selectedLanguage;
+                      return ListTile(
+                        leading: Text(item['flag'] ?? '', style: const TextStyle(fontSize: 24)),
+                        title: Text(
+                          '${item['name']} (${item['native']})',
+                          style: TextStyle(
+                            color: isSelected ? AppColors.goldCoin : Colors.white,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          ),
+                        ),
+                        trailing: isSelected
+                            ? const Icon(Icons.check_circle_rounded, color: AppColors.goldCoin)
+                            : null,
+                        onTap: () {
+                          setState(() {
+                            _selectedLanguage = item['name'] ?? 'English';
+                          });
+                          Navigator.pop(ctx);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -295,46 +298,13 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
     setState(() => _isSaving = true);
 
     final genderLabel = _selectedGender.contains('♀') ? '♀ $_selectedAge' : '♂ $_selectedAge';
-
-    // 1. Dispatch event to ProfileBloc (updates state & remote Supabase)
-    context.read<ProfileBloc>().add(
-          UpdateProfileDetailsEvent(
-            nickname: newName,
-            avatarUrl: _avatarUrl.isNotEmpty ? _avatarUrl : null,
-            country: _selectedCountry,
-            countryFlag: _selectedCountryFlag,
-            language: _selectedLanguage,
-            bio: _bioController.text.trim(),
-            gender: genderLabel,
-            age: _selectedAge,
-          ),
-        );
-
-    // Also keep Moments social profile synchronized
+    final profileBloc = context.read<ProfileBloc>();
+    MomentsBloc? momentsBloc;
     try {
-      final momentsBloc = context.read<MomentsBloc>();
-      final existingProfile = momentsBloc.state.mySocialProfile;
-      final existingHandle = existingProfile?.usernameHandle ?? '';
-      final handle = existingHandle.isNotEmpty
-          ? existingHandle
-          : '@${newName.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}';
-      final effectiveAvatar = _avatarUrl.isNotEmpty
-          ? _avatarUrl
-          : context.read<ProfileBloc>().state.profile.avatarUrl;
-      momentsBloc.add(
-        UpdateMySocialProfileEvent(
-          nickname: newName,
-          usernameHandle: handle,
-          bio: _bioController.text.trim(),
-          location: _selectedCountry,
-          avatarUrl: effectiveAvatar,
-          coverGradientIndex: existingProfile?.coverGradientIndex ?? 0,
-          coverImageUrl: existingProfile?.coverImageUrl,
-        ),
-      );
+      momentsBloc = context.read<MomentsBloc>();
     } catch (_) {}
 
-    // 2. Persist locally in AuthSessionManager
+    // 1. Persist locally in AuthSessionManager before closing sheet
     await AuthSessionManager.saveProfileDetails(
       name: newName,
       avatarUrl: _avatarUrl,
@@ -346,6 +316,43 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
       age: _selectedAge,
     );
     await AuthSessionManager.markProfileSetupCompleted(true);
+
+    // 2. Dispatch event to ProfileBloc (updates state & remote Supabase)
+    profileBloc.add(
+      UpdateProfileDetailsEvent(
+        nickname: newName,
+        avatarUrl: _avatarUrl.isNotEmpty ? _avatarUrl : null,
+        country: _selectedCountry,
+        countryFlag: _selectedCountryFlag,
+        language: _selectedLanguage,
+        bio: _bioController.text.trim(),
+        gender: genderLabel,
+        age: _selectedAge,
+      ),
+    );
+
+    // Also keep Moments social profile synchronized
+    if (momentsBloc != null) {
+      final existingProfile = momentsBloc.state.mySocialProfile;
+      final existingHandle = existingProfile?.usernameHandle ?? '';
+      final handle = existingHandle.isNotEmpty
+          ? existingHandle
+          : '@${newName.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}';
+      final effectiveAvatar = _avatarUrl.isNotEmpty
+          ? _avatarUrl
+          : profileBloc.state.profile.avatarUrl;
+      momentsBloc.add(
+        UpdateMySocialProfileEvent(
+          nickname: newName,
+          usernameHandle: handle,
+          bio: _bioController.text.trim(),
+          location: _selectedCountry,
+          avatarUrl: effectiveAvatar,
+          coverGradientIndex: existingProfile?.coverGradientIndex ?? 0,
+          coverImageUrl: existingProfile?.coverImageUrl,
+        ),
+      );
+    }
 
     if (mounted) {
       setState(() => _isSaving = false);

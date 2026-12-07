@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/gemgala_background.dart';
+import '../widgets/balloon_sky_game_view.dart';
 import '../widgets/bucket_prediction_game_view.dart';
 import '../widgets/color_prediction_game_view.dart';
 import '../widgets/seven_up_game_view.dart';
 
-/// Full-screen or BottomSheet Group Drawer launcher for Royal Games (#1, #2, #3).
+/// Full-screen or BottomSheet Group Drawer launcher for Royal Games (#1, #2, #3, #4).
 class BucketPredictionGamePage extends StatelessWidget {
   final String? partyRoomId;
   final String? partyRoomName;
@@ -22,6 +23,7 @@ class BucketPredictionGamePage extends StatelessWidget {
     BuildContext context, {
     required String roomId,
     required String roomName,
+    int initialGameIndex = 0,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -30,6 +32,7 @@ class BucketPredictionGamePage extends StatelessWidget {
       builder: (_) => _PartyGroupGamesDrawer(
         roomId: roomId,
         roomName: roomName,
+        initialGameIndex: initialGameIndex,
       ),
     );
   }
@@ -55,20 +58,22 @@ class BucketPredictionGamePage extends StatelessWidget {
         child: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(12),
-            child: initialGameIndex == 2
-                ? SevenUpGameView(
-                    partyRoomId: partyRoomId,
-                    partyRoomName: partyRoomName,
-                  )
-                : initialGameIndex == 1
-                    ? ColorPredictionGameView(
+            child: initialGameIndex == 3
+                ? const BalloonSkyGameView()
+                : initialGameIndex == 2
+                    ? SevenUpGameView(
                         partyRoomId: partyRoomId,
                         partyRoomName: partyRoomName,
                       )
-                    : BucketPredictionGameView(
-                        partyRoomId: partyRoomId,
-                        partyRoomName: partyRoomName,
-                      ),
+                    : initialGameIndex == 1
+                        ? ColorPredictionGameView(
+                            partyRoomId: partyRoomId,
+                            partyRoomName: partyRoomName,
+                          )
+                        : BucketPredictionGameView(
+                            partyRoomId: partyRoomId,
+                            partyRoomName: partyRoomName,
+                          ),
           ),
         ),
       ),
@@ -79,10 +84,12 @@ class BucketPredictionGamePage extends StatelessWidget {
 class _PartyGroupGamesDrawer extends StatefulWidget {
   final String roomId;
   final String roomName;
+  final int initialGameIndex;
 
   const _PartyGroupGamesDrawer({
     required this.roomId,
     required this.roomName,
+    this.initialGameIndex = 0,
   });
 
   @override
@@ -90,7 +97,13 @@ class _PartyGroupGamesDrawer extends StatefulWidget {
 }
 
 class _PartyGroupGamesDrawerState extends State<_PartyGroupGamesDrawer> {
-  int _selectedGame = 0;
+  late int _selectedGame;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedGame = widget.initialGameIndex.clamp(0, 3);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -111,15 +124,20 @@ class _PartyGroupGamesDrawerState extends State<_PartyGroupGamesDrawer> {
                   color: AppColors.goldCoin.withValues(alpha: 0.5),
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildTab('🪣 Bucket', 0),
-                  const SizedBox(width: 4),
-                  _buildTab('🎨 Color', 1),
-                  const SizedBox(width: 4),
-                  _buildTab('🎲 7 Up 7 Down', 2),
-                ],
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildTab('🪣 Bucket', 0),
+                    const SizedBox(width: 4),
+                    _buildTab('🎨 Color', 1),
+                    const SizedBox(width: 4),
+                    _buildTab('🎲 7 Up 7 Down', 2),
+                    const SizedBox(width: 4),
+                    _buildTab('🎈 Balloon', 3),
+                  ],
+                ),
               ),
             ),
             if (_selectedGame == 0)
@@ -134,12 +152,14 @@ class _PartyGroupGamesDrawerState extends State<_PartyGroupGamesDrawer> {
                 partyRoomName: widget.roomName,
                 isDrawerMode: true,
               )
-            else
+            else if (_selectedGame == 2)
               SevenUpGameView(
                 partyRoomId: widget.roomId,
                 partyRoomName: widget.roomName,
                 isDrawerMode: true,
-              ),
+              )
+            else
+              const BalloonSkyGameView(),
           ],
         ),
       ),

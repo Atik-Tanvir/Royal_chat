@@ -258,16 +258,27 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               final giftName = payload['giftName']?.toString() ?? 'Gift';
               final giftIcon = payload['giftIcon']?.toString() ?? '🎁';
               final cost = (payload['cost'] as num?)?.toInt() ?? 0;
-              _displayGiftBanner('✨ $sender gifted $giftIcon $giftName to Host! (+$cost Charm)');
+              final recipientSummary =
+                  payload['recipientSummary']?.toString() ?? 'to Host';
+              final recipientIds = (payload['recipientIds'] as List?)
+                      ?.map((e) => e.toString())
+                      .toList() ??
+                  const <String>[];
+              _displayGiftBanner(
+                '✨ $sender gifted $giftIcon $giftName $recipientSummary! (+$cost Charm)',
+              );
               setState(() {
                 _messages.add({
                   'sender': '👑 $sender',
-                  'text': 'sent $giftIcon $giftName to Host',
+                  'text': 'sent $giftIcon $giftName $recipientSummary',
                 });
               });
 
-              // If current user is host, refresh profile to reflect credited diamonds
-              if (_hostUserId.isNotEmpty && AuthSessionManager.currentUserId == _hostUserId) {
+              // Refresh profile if current user is host or one of the recipients
+              final uid = AuthSessionManager.currentUserId;
+              if (uid != null &&
+                  ((_hostUserId.isNotEmpty && uid == _hostUserId) ||
+                      recipientIds.contains(uid))) {
                 context.read<ProfileBloc>().add(LoadUserProfileEvent());
               }
             },
@@ -736,9 +747,65 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     }
   }
 
-  void _triggerGift(String giftName, String icon, int cost) async {
+  List<Map<String, String>> _collectGiftRecipients() {
     final currentUserId = AuthSessionManager.currentUserId;
-    if (currentUserId == null) return;
+    final recipients = <Map<String, String>>[];
+    final seenIds = <String>{};
+
+    final seat0Uid =
+        _seats.isNotEmpty ? (_seats[0]['userId']?.toString() ?? '') : '';
+    final hostUid = seat0Uid.isNotEmpty
+        ? seat0Uid
+        : (_hostUserId.isNotEmpty ? _hostUserId : 'host_${widget.room.id}');
+    final hostName =
+        _seats.isNotEmpty && (_seats[0]['name']?.toString() ?? '').isNotEmpty
+            ? _seats[0]['name'].toString()
+            : widget.room.hostName;
+
+    if (currentUserId == null || hostUid != currentUserId) {
+      recipients.add({
+        'id': hostUid,
+        'name': hostName,
+        'role': 'Host',
+      });
+      seenIds.add(hostUid);
+    }
+
+    for (int i = 1; i < _seats.length; i++) {
+      final uid = _seats[i]['userId']?.toString() ?? '';
+      final uname = _seats[i]['name']?.toString() ?? '';
+      if (uid.isNotEmpty &&
+          uname.isNotEmpty &&
+          uid != currentUserId &&
+          !seenIds.contains(uid)) {
+        recipients.add({
+          'id': uid,
+          'name': uname,
+          'role': 'Seat ${i + 1}',
+        });
+        seenIds.add(uid);
+      }
+    }
+
+    if (recipients.isEmpty) {
+      recipients.add({
+        'id': hostUid,
+        'name': hostName,
+        'role': 'Host',
+      });
+    }
+
+    return recipients;
+  }
+
+  void _triggerGift(
+    String giftName,
+    String icon,
+    int cost,
+    List<Map<String, String>> recipients,
+  ) async {
+    final currentUserId = AuthSessionManager.currentUserId;
+    if (currentUserId == null || recipients.isEmpty) return;
 
     final profile = context.read<ProfileBloc>().state.profile;
     if (profile.coinBalance < cost) {
@@ -762,11 +829,16 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     }
 
     final senderName = profile.nickname.isNotEmpty ? profile.nickname : 'Me';
-    _displayGiftBanner('✨ You gifted $icon $giftName to ${widget.room.hostName}! (+$cost Charm)');
+    final perRecipientCoins = cost / recipients.length;
+    final recipientSummary = recipients.length == 1
+        ? 'to ${recipients.first['name']}'
+        : 'divided across ${recipients.length} people (${perRecipientCoins.round()} 🪙 each)';
+
+    _displayGiftBanner('✨ You gifted $icon $giftName $recipientSummary! (+$cost Charm)');
     setState(() {
       _messages.add({
         'sender': '👑 $senderName',
-        'text': 'sent $icon $giftName to Host',
+        'text': 'sent $icon $giftName $recipientSummary',
       });
     });
 
@@ -777,12 +849,12 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           .update({'coin_balance': newBalance})
           .eq('id', currentUserId);
 
-      // Record gift sent transaction
+      // Record gift sent transaction ONCE
       final tx = WalletTransaction(
         id: 'GF-${DateTime.now().millisecondsSinceEpoch}',
         userId: currentUserId,
         type: 'gift_sent',
-        title: 'Sent $icon $giftName to ${widget.room.hostName}',
+        title: 'Sent $icon $giftName $recipientSummary',
         amount: cost.toDouble(),
         currency: 'coin',
         status: 'Completed',
@@ -791,30 +863,38 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       );
       await WalletTransactionService.recordTransaction(tx);
 
-      // Credit host with earned Withdrawable Diamonds in Supabase (70% share at 90 Red Coins = 1 Diamond)
-      if (_hostUserId.isNotEmpty && _hostUserId != currentUserId) {
-        final hostRow = await SupabaseConfig.client
+      // Credit every recipient with their equal share of Withdrawable Diamonds (70% share at 90 Red Coins = 1 Diamond)
+      final earnedGems = CurrencyConstants.redCoinsToHostDiamonds(perRecipientCoins);
+      for (final recipient in recipients) {
+        final recipientId = recipient['id'] ?? '';
+        if (recipientId.isEmpty ||
+            recipientId == currentUserId ||
+            recipientId.startsWith('host_')) {
+          continue;
+        }
+        final recipientRow = await SupabaseConfig.client
             .from('profiles')
             .select('gem_balance')
-            .eq('id', _hostUserId)
+            .eq('id', recipientId)
             .maybeSingle();
-        if (hostRow != null) {
-          final hostGems = (hostRow['gem_balance'] as num?)?.toDouble() ?? 0.0;
-          final earnedGems = CurrencyConstants.redCoinsToHostDiamonds(cost.toDouble());
+        if (recipientRow != null) {
+          final currentGems =
+              (recipientRow['gem_balance'] as num?)?.toDouble() ?? 0.0;
           await SupabaseConfig.client
               .from('profiles')
-              .update({'gem_balance': hostGems + earnedGems})
-              .eq('id', _hostUserId);
+              .update({'gem_balance': currentGems + earnedGems})
+              .eq('id', recipientId);
         }
       }
 
-      // Record 30% platform gift fee as Admin Revenue
+      // Record 30% platform gift fee ONCE as Admin Revenue
       await WalletTransactionService.recordAdminCoinCharge(
         payerUserId: currentUserId,
         sourceType: 'gift_fee',
         coinsCharged: cost * 0.30,
         callerBalanceAfter: newBalance,
-        description: '30% platform gift fee ($giftName in ${widget.room.title})',
+        description:
+            '30% platform gift fee ($giftName $recipientSummary in ${widget.room.title})',
         referenceId: widget.room.id,
       );
 
@@ -836,6 +916,8 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           'giftName': giftName,
           'giftIcon': icon,
           'cost': cost,
+          'recipientSummary': recipientSummary,
+          'recipientIds': recipients.map((r) => r['id']).toList(),
         },
       );
     } catch (e) {
@@ -1232,6 +1314,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
   void _showGameOptionsModal() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -1239,87 +1322,153 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           color: Color(0xFF07241C),
           borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.gamepad_rounded, color: Color(0xFF8B5CF6), size: 24),
-                const SizedBox(width: 10),
-                Text(
-                  'Party Room Games & Challenges',
-                  style: AppTextStyles.titleBold.copyWith(color: Colors.white),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.gamepad_rounded, color: Color(0xFF8B5CF6), size: 24),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Party Room Games & Challenges',
+                    style: AppTextStyles.titleBold.copyWith(color: Colors.white),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Colors.white12),
                 ),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
-                  onPressed: () => Navigator.pop(ctx),
+                tileColor: Colors.black26,
+                leading: const Text('🪣', style: TextStyle(fontSize: 26)),
+                title: const Text('Bucket Spin (8 Items)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: const Text('Predict the winning item cycling from the magic bucket cauldron!', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: const Icon(Icons.play_circle_fill_rounded, color: AppColors.gemEmerald, size: 24),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  BucketPredictionGamePage.showGroupDrawer(
+                    context,
+                    roomId: widget.room.id,
+                    roomName: widget.room.title,
+                    initialGameIndex: 0,
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Colors.white12),
                 ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            ListTile(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: Colors.white12),
+                tileColor: Colors.black26,
+                leading: const Text('🎨', style: TextStyle(fontSize: 26)),
+                title: const Text('Color Spin (3 Colors)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: const Text('Fast 3-color arena draw with live group multipliers', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFFEC4899), size: 24),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  BucketPredictionGamePage.showGroupDrawer(
+                    context,
+                    roomId: widget.room.id,
+                    roomName: widget.room.title,
+                    initialGameIndex: 1,
+                  );
+                },
               ),
-              tileColor: Colors.black26,
-              leading: const Text('🥣', style: TextStyle(fontSize: 26)),
-              title: const Text('Bucket Prediction Game (8 Items)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-              subtitle: const Text('Predict the winning item cycling from the magic bucket cauldron!', style: TextStyle(color: Colors.white60, fontSize: 11)),
-              trailing: const Icon(Icons.play_circle_fill_rounded, color: AppColors.gemEmerald, size: 24),
-              onTap: () {
-                Navigator.pop(ctx);
-                BucketPredictionGamePage.showGroupDrawer(
-                  context,
-                  roomId: widget.room.id,
-                  roomName: widget.room.title,
-                );
-              },
-            ),
-            const SizedBox(height: 10),
-            ListTile(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: Colors.white12),
+              const SizedBox(height: 10),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Colors.white12),
+                ),
+                tileColor: Colors.black26,
+                leading: const Text('🎲', style: TextStyle(fontSize: 26)),
+                title: const Text('7 Up 7 Down', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: const Text('Classic twin-dice prediction with lucky 7 jackpot', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: const Icon(Icons.play_circle_fill_rounded, color: AppColors.goldCoin, size: 24),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  BucketPredictionGamePage.showGroupDrawer(
+                    context,
+                    roomId: widget.room.id,
+                    roomName: widget.room.title,
+                    initialGameIndex: 2,
+                  );
+                },
               ),
-              tileColor: Colors.black26,
-              leading: const Text('🏎️', style: TextStyle(fontSize: 26)),
-              title: const Text('Lucky Race Speed Challenge', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-              subtitle: const Text('High-speed racing game with live multiplayer odds', style: TextStyle(color: Colors.white60, fontSize: 11)),
-              trailing: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFFFF5252), size: 24),
-              onTap: () {
-                Navigator.pop(ctx);
-                LuckyRaceGameDrawer.show(
-                  context,
-                  onRechargeTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const CoinsWalletPage()),
-                    );
-                  },
-                );
-              },
-            ),
-            const SizedBox(height: 10),
-            ListTile(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: AppColors.goldCoin),
+              const SizedBox(height: 10),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Colors.white12),
+                ),
+                tileColor: Colors.black26,
+                leading: const Text('🎈', style: TextStyle(fontSize: 26)),
+                title: const Text('Balloon Sky Challenge', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: const Text('Soar through the sky, dodge spikes, and win coin stakes', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF38BDF8), size: 24),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  BucketPredictionGamePage.showGroupDrawer(
+                    context,
+                    roomId: widget.room.id,
+                    roomName: widget.room.title,
+                    initialGameIndex: 3,
+                  );
+                },
               ),
-              tileColor: AppColors.goldCoin.withValues(alpha: 0.12),
-              leading: const Text('📢', style: TextStyle(fontSize: 26)),
-              title: const Text('Invite Room to Play Game', style: TextStyle(color: AppColors.goldCoin, fontWeight: FontWeight.bold, fontSize: 13)),
-              subtitle: const Text('Broadcast game invitation to everyone in the room', style: TextStyle(color: Colors.white70, fontSize: 11)),
-              trailing: const Icon(Icons.send_rounded, color: AppColors.goldCoin, size: 20),
-              onTap: () {
-                Navigator.pop(ctx);
-                _broadcastGameChallenge('Bucket Prediction Game');
-              },
-            ),
-            const SizedBox(height: 12),
-          ],
+              const SizedBox(height: 10),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Colors.white12),
+                ),
+                tileColor: Colors.black26,
+                leading: const Text('🏎️', style: TextStyle(fontSize: 26)),
+                title: const Text('Lucky Race Speed Challenge', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: const Text('High-speed racing game with live multiplayer odds', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFFFF5252), size: 24),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  LuckyRaceGameDrawer.show(
+                    context,
+                    onRechargeTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const CoinsWalletPage()),
+                      );
+                    },
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: AppColors.goldCoin),
+                ),
+                tileColor: AppColors.goldCoin.withValues(alpha: 0.12),
+                leading: const Text('📣', style: TextStyle(fontSize: 26)),
+                title: const Text('Invite Room to Play Game', style: TextStyle(color: AppColors.goldCoin, fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: const Text('Broadcast game invitation to everyone in the room', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                trailing: const Icon(Icons.send_rounded, color: AppColors.goldCoin, size: 20),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _broadcastGameChallenge('Royal Party Games');
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
     );
@@ -2343,7 +2492,9 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                   charmLevel: (seat['isHost'] as bool) ? 6 : 3,
                   onSendGift: () {
                     Navigator.pop(context);
-                    _showGiftModal();
+                    _showGiftModal(
+                      preselectedRecipientId: targetUid.isNotEmpty ? targetUid : null,
+                    );
                   },
                   onMention: () {
                     Navigator.pop(context);
@@ -2596,7 +2747,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           Expanded(
             child: Container(
               height: 42,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.only(left: 12, right: 6),
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(22),
@@ -2616,6 +2767,23 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                         isDense: true,
                       ),
                       onSubmitted: (txt) => _sendMessage(txt),
+                    ),
+                  ),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _sendMessage(_msgController.text),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: const BoxDecoration(
+                        color: AppColors.gemEmerald,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.send_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
                     ),
                   ),
                 ],
@@ -2652,7 +2820,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           _buildCircleAction(
             icon: Icons.card_giftcard_rounded,
             color: AppColors.goldCoin,
-            onTap: _showGiftModal,
+            onTap: () => _showGiftModal(),
           ),
         ],
       ),
@@ -2680,25 +2848,43 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     );
   }
 
-  void _showGiftModal() {
+  void _showGiftModal({String? preselectedRecipientId}) {
+    final recipients = _collectGiftRecipients();
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => _GiftBottomSheet(onSendGift: _triggerGift),
+      builder: (ctx) => _GiftBottomSheet(
+        recipients: recipients,
+        preselectedRecipientId: preselectedRecipientId,
+        onSendGift: _triggerGift,
+      ),
     );
   }
 }
 
 class _GiftBottomSheet extends StatefulWidget {
-  final Function(String name, String icon, int cost) onSendGift;
+  final List<Map<String, String>> recipients;
+  final String? preselectedRecipientId;
+  final Function(
+    String name,
+    String icon,
+    int cost,
+    List<Map<String, String>> selectedRecipients,
+  ) onSendGift;
 
-  const _GiftBottomSheet({required this.onSendGift});
+  const _GiftBottomSheet({
+    required this.recipients,
+    required this.preselectedRecipientId,
+    required this.onSendGift,
+  });
 
   @override
   State<_GiftBottomSheet> createState() => _GiftBottomSheetState();
 }
 
 class _GiftBottomSheetState extends State<_GiftBottomSheet> {
+  final Set<String> _selectedIds = {};
   List<Map<String, dynamic>> _gifts = [
     {'name': 'Royal Rose', 'cost': 90, 'icon': '🌹'},
     {'name': 'Emerald Gem', 'cost': 450, 'icon': '💎'},
@@ -2711,6 +2897,12 @@ class _GiftBottomSheetState extends State<_GiftBottomSheet> {
   @override
   void initState() {
     super.initState();
+    final preId = widget.preselectedRecipientId;
+    if (preId != null && widget.recipients.any((r) => r['id'] == preId)) {
+      _selectedIds.add(preId);
+    } else if (widget.recipients.isNotEmpty) {
+      _selectedIds.add(widget.recipients.first['id']!);
+    }
     _loadLiveGifts();
   }
 
@@ -2739,6 +2931,11 @@ class _GiftBottomSheetState extends State<_GiftBottomSheet> {
   Widget build(BuildContext context) {
     final gifts = _gifts;
     final onSendGift = widget.onSendGift;
+    final recipients = widget.recipients;
+    final selectedRecipients =
+        recipients.where((r) => _selectedIds.contains(r['id'])).toList();
+    final allSelected =
+        recipients.isNotEmpty && _selectedIds.length == recipients.length;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -2746,97 +2943,236 @@ class _GiftBottomSheetState extends State<_GiftBottomSheet> {
         color: Color(0xFF0C4636),
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Send Virtual Gift',
-                style: AppTextStyles.titleBold.copyWith(color: AppColors.goldCoin),
-              ),
-              BlocBuilder<ProfileBloc, ProfileState>(
-                builder: (context, profileState) {
-                  final coins = profileState.profile.coinBalance;
-                  final coinStr = coins >= 1000
-                      ? '${(coins / 1000).toStringAsFixed(2)}K'
-                      : coins.toInt().toString();
-                  return Row(
-                    children: [
-                      const RoyalCoinIcon(size: 16),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$coinStr Red Coins',
-                        style: AppTextStyles.caption.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Send Virtual Gift',
+                  style: AppTextStyles.titleBold.copyWith(color: AppColors.goldCoin),
+                ),
+                BlocBuilder<ProfileBloc, ProfileState>(
+                  builder: (context, profileState) {
+                    final coins = profileState.profile.coinBalance;
+                    final coinStr = coins >= 1000
+                        ? '${(coins / 1000).toStringAsFixed(2)}K'
+                        : coins.toInt().toString();
+                    return Row(
+                      children: [
+                        const RoyalCoinIcon(size: 16),
+                        const SizedBox(width: 4),
+                        Text(
+                          '$coinStr Red Coins',
+                          style: AppTextStyles.caption.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 1.1,
+                      ],
+                    );
+                  },
+                ),
+              ],
             ),
-            itemCount: gifts.length,
-            itemBuilder: (context, i) {
-              final g = gifts[i];
-              return GestureDetector(
-                onTap: () {
-                  Navigator.pop(context);
-                  onSendGift(g['name'] as String, g['icon'] as String, g['cost'] as int);
-                },
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black26,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.white12),
+            const SizedBox(height: 12),
+
+            // Send To Recipient Selector Strip
+            Row(
+              children: [
+                const Text(
+                  'Send To:',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(g['icon'] as String, style: const TextStyle(fontSize: 28)),
-                      const SizedBox(height: 4),
-                      Text(
-                        g['name'] as String,
-                        style: AppTextStyles.caption.copyWith(color: Colors.white),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const RoyalCoinIcon(size: 11),
-                          const SizedBox(width: 2),
-                          Flexible(
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              if (allSelected) {
+                                _selectedIds.clear();
+                              } else {
+                                _selectedIds
+                                  ..clear()
+                                  ..addAll(recipients.map((r) => r['id']!));
+                              }
+                            });
+                          },
+                          child: Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: allSelected
+                                  ? AppColors.goldCoin
+                                  : Colors.black26,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: allSelected
+                                    ? AppColors.goldCoin
+                                    : Colors.white24,
+                              ),
+                            ),
                             child: Text(
-                              '${g['cost']} Red Coins',
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.caption.copyWith(
-                                color: AppColors.goldCoin,
-                                fontSize: 10,
+                              'All (${recipients.length})',
+                              style: TextStyle(
+                                color: allSelected ? Colors.black : Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        ...recipients.map((r) {
+                          final id = r['id']!;
+                          final isSelected = _selectedIds.contains(id);
+                          final isHostRole = r['role'] == 'Host';
+                          return GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                if (isSelected) {
+                                  _selectedIds.remove(id);
+                                } else {
+                                  _selectedIds.add(id);
+                                }
+                              });
+                            },
+                            child: Container(
+                              margin: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? AppColors.gemEmerald.withValues(alpha: 0.35)
+                                    : Colors.black26,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? AppColors.gemEmerald
+                                      : Colors.white24,
+                                ),
+                              ),
+                              child: Text(
+                                isHostRole
+                                    ? '👑 ${r['name']}'
+                                    : '${r['name']} (${r['role']})',
+                                style: TextStyle(
+                                  color:
+                                      isSelected ? Colors.white : Colors.white70,
+                                  fontSize: 11,
+                                  fontWeight: isSelected
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
                   ),
                 ),
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-        ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              selectedRecipients.isEmpty
+                  ? 'Select at least 1 recipient above'
+                  : selectedRecipients.length == 1
+                      ? 'Sending 100% to ${selectedRecipients.first['name']}'
+                      : 'Gift divided equally among ${selectedRecipients.length} recipients (${selectedRecipients.length}x split)',
+              style: TextStyle(
+                color: selectedRecipients.isEmpty
+                    ? Colors.redAccent
+                    : AppColors.goldCoin.withValues(alpha: 0.9),
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 14),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 1.1,
+              ),
+              itemCount: gifts.length,
+              itemBuilder: (context, i) {
+                final g = gifts[i];
+                return GestureDetector(
+                  onTap: selectedRecipients.isEmpty
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          onSendGift(
+                            g['name'] as String,
+                            g['icon'] as String,
+                            g['cost'] as int,
+                            selectedRecipients,
+                          );
+                        },
+                  child: Opacity(
+                    opacity: selectedRecipients.isEmpty ? 0.45 : 1.0,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black26,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(g['icon'] as String, style: const TextStyle(fontSize: 28)),
+                          const SizedBox(height: 4),
+                          Text(
+                            g['name'] as String,
+                            style: AppTextStyles.caption.copyWith(color: Colors.white),
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const RoyalCoinIcon(size: 11),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  '${g['cost']} Red Coins',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: AppColors.goldCoin,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
       ),
     );
   }

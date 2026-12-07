@@ -38,6 +38,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     'reward_rate_log',
     's2s_postback_tx',
     'security_config',
+    'user_language',
   };
 
   RealtimeChannel? _dmChannel;

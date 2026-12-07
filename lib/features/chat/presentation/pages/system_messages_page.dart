@@ -47,6 +47,7 @@ class _SystemMessagesPageState extends State<SystemMessagesPage> {
     'reward_rate_log',
     's2s_postback_tx',
     'security_config',
+    'user_language',
   };
 
   Future<void> _fetchSystemMessages() async {

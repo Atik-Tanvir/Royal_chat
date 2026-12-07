@@ -285,57 +285,70 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   void _showLanguagePicker() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF07241D),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'Select App Language',
-                style: TextStyle(
-                  color: AppColors.goldCoin,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const Divider(color: Colors.white12, height: 1),
-            Expanded(
-              child: ListView.separated(
-                itemCount: EditProfileSheet.supportedLanguages.length,
-                separatorBuilder: (_, __) =>
-                    const Divider(color: Colors.white10, height: 1),
-                itemBuilder: (_, index) {
-                  final item = EditProfileSheet.supportedLanguages[index];
-                  final isSel = item['name'] == _selectedLanguage;
-                  return ListTile(
-                    leading: Text(item['flag'] ?? '',
-                        style: const TextStyle(fontSize: 24)),
-                    title: Text(
-                      '${item['name']} (${item['native']})',
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.55,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Select App Language',
                       style: TextStyle(
-                        color: isSel ? AppColors.goldCoin : Colors.white,
-                        fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                        color: AppColors.goldCoin,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                    trailing: isSel
-                        ? const Icon(Icons.check_circle_rounded,
-                            color: AppColors.goldCoin)
-                        : null,
-                    onTap: () {
-                      setState(() => _selectedLanguage = item['name'] ?? 'English');
-                      Navigator.pop(ctx);
-                    },
-                  );
-                },
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white70),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              const Divider(color: Colors.white12, height: 1),
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: EditProfileSheet.supportedLanguages.length,
+                  separatorBuilder: (_, __) =>
+                      const Divider(color: Colors.white10, height: 1),
+                  itemBuilder: (_, index) {
+                    final item = EditProfileSheet.supportedLanguages[index];
+                    final isSel = item['name'] == _selectedLanguage;
+                    return ListTile(
+                      leading: Text(item['flag'] ?? '',
+                          style: const TextStyle(fontSize: 24)),
+                      title: Text(
+                        '${item['name']} (${item['native']})',
+                        style: TextStyle(
+                          color: isSel ? AppColors.goldCoin : Colors.white,
+                          fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                        ),
+                      ),
+                      trailing: isSel
+                          ? const Icon(Icons.check_circle_rounded,
+                              color: AppColors.goldCoin)
+                          : null,
+                      onTap: () {
+                        setState(() => _selectedLanguage = item['name'] ?? 'English');
+                        Navigator.pop(ctx);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

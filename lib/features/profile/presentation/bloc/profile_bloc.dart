@@ -109,7 +109,26 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         final country = profileRes['country'] as String? ?? AuthSessionManager.currentUserCountry ?? 'Bangladesh';
         final countryFlag = profileRes['country_flag'] as String? ?? _flagForCountry(country);
         final bio = profileRes['bio'] as String? ?? AuthSessionManager.currentUserBio ?? '';
-        final language = AuthSessionManager.currentUserLanguage ?? 'English';
+        String language = AuthSessionManager.currentUserLanguage ?? 'English';
+        try {
+          final langRes = await SupabaseConfig.client
+              .from('system_messages')
+              .select('content')
+              .eq('type', 'user_language')
+              .eq('title', currentUserId)
+              .order('created_at', ascending: false)
+              .limit(1)
+              .maybeSingle();
+          final remoteLang = langRes?['content']?.toString().trim();
+          if (remoteLang != null && remoteLang.isNotEmpty) {
+            language = remoteLang;
+            if (AuthSessionManager.currentUserLanguage != language) {
+              await AuthSessionManager.saveProfileDetails(language: language);
+            }
+          }
+        } catch (e) {
+          debugPrint('[ProfileBloc] Fetch user_language note: $e');
+        }
 
         currentProfile = UserProfile(
           userId: profileRes['id'] as String? ?? currentUserId,
@@ -542,6 +561,24 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       }
     } catch (e) {
       debugPrint('[ProfileBloc] Supabase update profile error: $e');
+    }
+
+    if (event.language != null && event.language!.isNotEmpty) {
+      final uid = state.profile.userId.isNotEmpty
+          ? state.profile.userId
+          : (AuthSessionManager.currentUserId ?? '');
+      if (uid.isNotEmpty) {
+        try {
+          await SupabaseConfig.client.from('system_messages').insert({
+            'type': 'user_language',
+            'title': uid,
+            'content': newLanguage,
+            'is_read': true,
+          });
+        } catch (e) {
+          debugPrint('[ProfileBloc] Supabase save user_language error: $e');
+        }
+      }
     }
   }
 

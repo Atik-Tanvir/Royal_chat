@@ -77,6 +77,7 @@ export default function NotificationsPage() {
     'reward_rate_log',
     's2s_postback_tx',
     'security_config',
+    'user_language',
   ]);
 
   useEffect(() => {

@@ -234,18 +234,6 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
     } catch (e) {
       debugPrint('[LuckyRace] Bet balance update error: $e');
     }
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Bet $_selectedChip coins placed on ${_lanes[_selectedLane]['title']}!',
-          ),
-          duration: const Duration(seconds: 2),
-          backgroundColor: const Color(0xFF6366F1),
-        ),
-      );
-    }
   }
 
   @override
