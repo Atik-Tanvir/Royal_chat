@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 import '../../../../core/constants/currency_constants.dart';
+import '../widgets/account_verification_sheet.dart';
 import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
 import '../../../../core/widgets/royal_coin_icon.dart';
@@ -784,6 +786,36 @@ class ProfileTabPage extends StatelessWidget {
             icon: Icons.security_rounded,
             iconColor: Colors.white70,
             title: 'Account & Security',
+            trailingWidget: AuthSessionManager.isAccountVerified
+                ? null
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color:
+                                const Color(0xFFF59E0B).withValues(alpha: 0.55),
+                          ),
+                        ),
+                        child: const Text(
+                          'Verify',
+                          style: TextStyle(
+                            color: Color(0xFFF59E0B),
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right,
+                          color: Colors.white54, size: 20),
+                    ],
+                  ),
             onTap: () {
               Navigator.push(
                 context,
@@ -936,9 +968,11 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
         final String localCurrencySymbol = spec.currencySymbol;
         final String localCurrencyCode = spec.currencyCode;
         final bool hasMinBalance = currentGems >= CurrencyConstants.minWithdrawalDiamonds;
+        final bool isAccountVerified = AuthSessionManager.isAccountVerified;
         final defaultAcc = _defaultAccount;
         final bool hasDefaultMethod = defaultAcc != null;
-        final bool canSubmit = hasMinBalance && hasDefaultMethod;
+        final bool canSubmit =
+            hasMinBalance && hasDefaultMethod && isAccountVerified;
 
         final isUsdOrCrypto = spec.currencyCode == 'USD' || spec.currencyCode == 'USDT';
         final formattedLocal = isUsdOrCrypto
@@ -1084,6 +1118,71 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                     ],
                   ),
                   const SizedBox(height: 14),
+
+                  // Require Account Verification (Google / Email / Phone)
+                  if (!isAccountVerified)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.7),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.verified_user_rounded,
+                                  color: Color(0xFFF59E0B), size: 20),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Account Verification Required: Verify via Google, Email, or Phone before requesting a withdrawal.',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFF59E0B),
+                              foregroundColor: Colors.black,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                            icon: const Icon(Icons.security_rounded, size: 18),
+                            label: const Text(
+                              'Verify Account Now (Google / Email / Phone)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900, fontSize: 12),
+                            ),
+                            onPressed: () async {
+                              final ok =
+                                  await AccountVerificationSheet.show(context);
+                              if (ok && context.mounted) {
+                                context
+                                    .read<ProfileBloc>()
+                                    .add(LoadUserProfileEvent());
+                                setState(() {});
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
 
                   // Require Default Payout Method Notice
                   if (!hasDefaultMethod)
@@ -1496,11 +1595,13 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             );
                           },
                     child: Text(
-                      !hasDefaultMethod
-                          ? 'Set Default Payout Method First'
-                          : !hasMinBalance
-                              ? 'Requires at least \$5.00 USD (50,000 💎)'
-                              : 'Submit Withdrawal Request (\$${usdAmount.toStringAsFixed(2)})',
+                      !isAccountVerified
+                          ? 'Verify Google, Email or Phone First'
+                          : !hasDefaultMethod
+                              ? 'Set Default Payout Method First'
+                              : !hasMinBalance
+                                  ? 'Requires at least \$5.00 USD (50,000 💎)'
+                                  : 'Submit Withdrawal Request (\$${usdAmount.toStringAsFixed(2)})',
                       style: TextStyle(
                         color: canSubmit ? Colors.black : Colors.white60,
                         fontWeight: FontWeight.bold,

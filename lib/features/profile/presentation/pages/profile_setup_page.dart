@@ -35,7 +35,33 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   late String _selectedLanguage;
   late String _selectedGender;
   late int _selectedAge;
+  late DateTime _selectedBirthday;
   late String _avatarUrl;
+
+  static int _calculateAge(DateTime birthDate) {
+    final now = DateTime.now();
+    int age = now.year - birthDate.year;
+    if (now.month < birthDate.month ||
+        (now.month == birthDate.month && now.day < birthDate.day)) {
+      age--;
+    }
+    return age.clamp(16, 90);
+  }
+
+  static String _formatBirthday(DateTime dt) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    final dd = dt.day.toString().padLeft(2, '0');
+    return '$dd ${months[dt.month - 1]} ${dt.year}';
+  }
+
+  static String _toIsoDate(DateTime dt) {
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '${dt.year}-$m-$d';
+  }
 
   bool _isUploading = false;
   bool _isSaving = false;
@@ -44,11 +70,12 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   void initState() {
     super.initState();
     final currentProfile = context.read<ProfileBloc>().state.profile;
-    _nameController = TextEditingController(
-      text: currentProfile.nickname.isNotEmpty
-          ? currentProfile.nickname
-          : (AuthSessionManager.currentUserName ?? ''),
-    );
+    final rawName = currentProfile.nickname.isNotEmpty
+        ? currentProfile.nickname
+        : (AuthSessionManager.currentUserName ?? '');
+    final initialName =
+        (rawName == 'Royal Player' || rawName == 'RoyalUser') ? '' : rawName;
+    _nameController = TextEditingController(text: initialName);
     _bioController = TextEditingController(text: currentProfile.bio);
     _selectedCountry = currentProfile.country.isNotEmpty
         ? currentProfile.country
@@ -60,7 +87,12 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
         currentProfile.language.isNotEmpty ? currentProfile.language : 'English';
     _selectedGender =
         currentProfile.gender.contains('♀') ? '♀ Female' : '♂ Male';
-    _selectedAge = currentProfile.age > 0 ? currentProfile.age : 20;
+    final parsedDob = DateTime.tryParse(
+        AuthSessionManager.currentUserBirthday ?? '2004-01-01');
+    _selectedBirthday = parsedDob ?? DateTime(2004, 1, 1);
+    _selectedAge = currentProfile.age > 0
+        ? currentProfile.age
+        : _calculateAge(_selectedBirthday);
     _avatarUrl = currentProfile.avatarUrl;
   }
 
@@ -177,6 +209,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       bio: _bioController.text.trim(),
       gender: genderLabel,
       age: _selectedAge,
+      birthday: _toIsoDate(_selectedBirthday),
     );
     await AuthSessionManager.markProfileSetupCompleted(true);
 
@@ -675,11 +708,94 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Set your country, language, gender, age, and optional bio.',
+          'Set your birthday, gender, country, language, and optional bio.',
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.white60, fontSize: 13),
         ),
         const SizedBox(height: 20),
+
+        // Interactive Birthday Date Picker Card
+        const Text('Birthday',
+            style: TextStyle(color: Colors.white70, fontSize: 12)),
+        const SizedBox(height: 6),
+        InkWell(
+          onTap: () async {
+            final now = DateTime.now();
+            final maxDate = DateTime(now.year - 16, now.month, now.day);
+            final initial = _selectedBirthday.isAfter(maxDate)
+                ? maxDate
+                : _selectedBirthday;
+            final picked = await showDatePicker(
+              context: context,
+              initialDate: initial,
+              firstDate: DateTime(1950, 1, 1),
+              lastDate: maxDate,
+              builder: (ctx, child) => Theme(
+                data: ThemeData.dark().copyWith(
+                  colorScheme: const ColorScheme.dark(
+                    primary: AppColors.gemEmerald,
+                    onPrimary: Colors.black,
+                    surface: Color(0xFF0A241D),
+                    onSurface: Colors.white,
+                  ),
+                ),
+                child: child!,
+              ),
+            );
+            if (picked != null && mounted) {
+              setState(() {
+                _selectedBirthday = picked;
+                _selectedAge = _calculateAge(picked);
+              });
+            }
+          },
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0E2C22),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white24),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.cake_rounded,
+                    color: AppColors.goldCoin, size: 19),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _formatBirthday(_selectedBirthday),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.gemEmerald.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '$_selectedAge yrs',
+                    style: const TextStyle(
+                      color: AppColors.gemEmerald,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.calendar_month_rounded,
+                    color: Colors.white54, size: 18),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
 
         Row(
           children: [

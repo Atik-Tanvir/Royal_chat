@@ -218,6 +218,53 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     super.dispose();
   }
 
+  // --- INSTANT START WITHOUT PRIOR VERIFICATION ---
+  Future<void> _startWithoutVerification() async {
+    setState(() => _isLoading = true);
+    try {
+      final quickUid = await AuthSessionManager.getOrCreateQuickStartUserId();
+      final existingName = AuthSessionManager.currentUserName ?? '';
+      final displayName =
+          existingName.isNotEmpty ? existingName : 'Royal Player';
+
+      final allowed = await _syncUserProfile(
+        userId: quickUid,
+        nickname: displayName,
+        email: '',
+        avatarUrl: AuthSessionManager.currentUserAvatar ?? '',
+        authMethod: 'quick_start',
+      );
+      if (!allowed) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+
+      await AuthSessionManager.saveSession(
+        userId: quickUid,
+        name: displayName,
+        email: '',
+        avatarUrl: AuthSessionManager.currentUserAvatar ?? '',
+      );
+      await AuthSessionManager.restoreVerificationStatus(quickUid);
+
+      if (mounted) {
+        context.read<ProfileBloc>().add(LoadUserProfileEvent());
+        _navigateToHome();
+      }
+    } catch (e) {
+      debugPrint('[QuickStart] Error: $e');
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Unable to start right now: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
+
   // --- DEMO / BYPASS LOGIN ---
   Future<void> _loginAsDemoUser() async {
     setState(() => _isLoading = true);
@@ -315,6 +362,11 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
         email: email,
         avatarUrl: avatarUrl,
       );
+      await AuthSessionManager.setAccountVerified(
+        method: 'google',
+        contact: email,
+        userId: finalUserId,
+      );
 
       if (mounted) {
         context.read<ProfileBloc>().add(LoadUserProfileEvent());
@@ -361,6 +413,11 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
             name: name,
             email: email,
             avatarUrl: '',
+          );
+          await AuthSessionManager.setAccountVerified(
+            method: 'email',
+            contact: email,
+            userId: userId,
           );
           if (mounted) {
             context.read<ProfileBloc>().add(LoadUserProfileEvent());
@@ -674,26 +731,72 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
 
                     const Spacer(flex: 3),
 
-                    // Option 1: Continue with Google
-                    _buildLoginButton(
-                      title: 'Continue with Google',
-                      backgroundColor: Colors.white,
-                      textColor: const Color(0xFF1F2937),
-                      iconWidget: _buildGoogleIcon(),
-                      onTap: _isLoading ? null : _signInWithGoogle,
+                    // Primary Instant "Start" Button (No prior verification required)
+                    _buildStartButton(),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Start instantly without Google, Email, or Phone verification',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: Colors.white54,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+
+                    // Divider "Or verify & sign in"
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Divider(
+                            color: Colors.white.withValues(alpha: 0.14),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            'Or sign in with',
+                            style: GoogleFonts.inter(
+                              color: Colors.white54,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Divider(
+                            color: Colors.white.withValues(alpha: 0.14),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Circular Social Sign-In Options (Google & Email)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _buildSocialCircleButton(
+                          label: 'Google',
+                          backgroundColor: Colors.white,
+                          iconWidget: _buildGoogleIcon(),
+                          onTap: _isLoading ? null : _signInWithGoogle,
+                        ),
+                        const SizedBox(width: 28),
+                        _buildSocialCircleButton(
+                          label: 'Email',
+                          backgroundColor: const Color(0xFF0E2E23),
+                          borderColor: const Color(0xFF10B981).withValues(alpha: 0.55),
+                          iconWidget: const Icon(
+                            Icons.email_rounded,
+                            color: Color(0xFF10B981),
+                            size: 24,
+                          ),
+                          onTap: _isLoading ? null : _showEmailLoginSheet,
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Option 2: Continue with Email
-                    _buildLoginButton(
-                      title: 'Continue with Email',
-                      backgroundColor: const Color(0xFF0E2E23),
-                      textColor: Colors.white,
-                      borderColor: const Color(0xFF10B981).withValues(alpha: 0.5),
-                      iconWidget: const Icon(Icons.email_rounded, color: Color(0xFF10B981), size: 22),
-                      onTap: _isLoading ? null : _showEmailLoginSheet,
-                    ),
-                    const SizedBox(height: 10),
 
                     // Forgot Password / Account Recovery
                     TextButton.icon(
@@ -755,55 +858,136 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     );
   }
 
-  Widget _buildLoginButton({
-    required String title,
+  Widget _buildStartButton() {
+    final hasLatest = AuthSessionManager.hasLatestDeviceAccount;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          width: double.infinity,
+          height: 54,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF10B981), Color(0xFF059669)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF10B981).withValues(alpha: 0.38),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(28),
+              onTap: _isLoading ? null : _startWithoutVerification,
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.black,
+                      size: 24,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Start',
+                      style: GoogleFonts.inter(
+                        color: Colors.black,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (hasLatest)
+          Positioned(
+            top: -10,
+            right: 14,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFBBF24),
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Text(
+                'Latest Login',
+                style: GoogleFonts.inter(
+                  color: Colors.black,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSocialCircleButton({
+    required String label,
     required Color backgroundColor,
-    required Color textColor,
     Color? borderColor,
     required Widget iconWidget,
     required VoidCallback? onTap,
   }) {
-    return Container(
-      width: double.infinity,
-      height: 52,
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(16),
-        border: borderColor != null ? Border.all(color: borderColor, width: 1.2) : null,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 50,
+          height: 50,
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            shape: BoxShape.circle,
+            border: borderColor != null
+                ? Border.all(color: borderColor, width: 1.4)
+                : null,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.28),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                iconWidget,
-                const SizedBox(width: 12),
-                Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    color: textColor,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-              ],
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Center(child: iconWidget),
             ),
           ),
         ),
-      ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          style: GoogleFonts.inter(
+            color: Colors.white70,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 

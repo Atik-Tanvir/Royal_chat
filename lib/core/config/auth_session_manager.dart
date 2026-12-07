@@ -19,6 +19,7 @@ class AuthSessionManager {
   static const String _keyUserBio = 'royal_auth_user_bio';
   static const String _keyUserGender = 'royal_auth_user_gender';
   static const String _keyUserAge = 'royal_auth_user_age';
+  static const String _keyUserBirthday = 'royal_auth_user_birthday';
   static const String _keyProfileSetupCompleted = 'royal_auth_profile_setup_completed';
 
   // Persistent device & bonus tracking (preserved across sign-outs)
@@ -26,6 +27,9 @@ class AuthSessionManager {
   static const String _keyDeviceRegisteredUserId = 'royal_device_registered_uid';
   static const String _keyDeviceRegisteredHint = 'royal_device_registered_hint';
   static const String _keyClaimedBonusUids = 'royal_claimed_2k_bonus_uids';
+  static const String _keyAccountVerified = 'royal_auth_account_verified';
+  static const String _keyVerifiedMethod = 'royal_auth_verified_method';
+  static const String _keyVerifiedContact = 'royal_auth_verified_contact';
 
   static String? _cachedUserId;
   static String? _cachedUserName;
@@ -37,7 +41,12 @@ class AuthSessionManager {
   static String? _cachedUserBio;
   static String? _cachedUserGender;
   static int? _cachedUserAge;
+  static String? _cachedUserBirthday;
   static bool _cachedProfileSetupCompleted = false;
+  static String? _cachedDeviceRegisteredUserId;
+  static bool _cachedAccountVerified = false;
+  static String _cachedVerifiedMethod = '';
+  static String _cachedVerifiedContact = '';
 
   /// Initializes local session storage from SharedPreferences
   static Future<void> init() async {
@@ -55,9 +64,17 @@ class AuthSessionManager {
       _cachedProfileSetupCompleted = prefs.getBool(_keyProfileSetupCompleted) ?? false;
       _cachedUserGender = prefs.getString(_keyUserGender) ?? '♂ 20';
       _cachedUserAge = prefs.getInt(_keyUserAge) ?? 20;
+      _cachedUserBirthday = prefs.getString(_keyUserBirthday) ?? '2004-01-01';
+      _cachedDeviceRegisteredUserId = prefs.getString(_keyDeviceRegisteredUserId);
+      _cachedAccountVerified = prefs.getBool(_keyAccountVerified) ?? false;
+      _cachedVerifiedMethod = prefs.getString(_keyVerifiedMethod) ?? '';
+      _cachedVerifiedContact = prefs.getString(_keyVerifiedContact) ?? '';
 
       // Ensure device ID is initialized immediately
       await getOrCreateDeviceId();
+      if (_cachedUserId != null && _cachedUserId!.isNotEmpty) {
+        await restoreVerificationStatus(_cachedUserId!);
+      }
     } catch (e) {
       debugPrint('[AuthSessionManager] Init error: $e');
     }
@@ -137,6 +154,7 @@ class AuthSessionManager {
       final prefs = await SharedPreferences.getInstance();
       final existingUid = prefs.getString(_keyDeviceRegisteredUserId);
       if (existingUid == null || existingUid.isEmpty) {
+        _cachedDeviceRegisteredUserId = userId;
         await prefs.setString(_keyDeviceRegisteredUserId, userId);
         if (hint.isNotEmpty) {
           await prefs.setString(_keyDeviceRegisteredHint, hint);
@@ -362,7 +380,124 @@ class AuthSessionManager {
   static String? get currentUserBio => _cachedUserBio ?? '';
   static String? get currentUserGender => _cachedUserGender ?? '♂ 20';
   static int? get currentUserAge => _cachedUserAge ?? 20;
+  static String? get currentUserBirthday => _cachedUserBirthday ?? '2004-01-01';
   static bool get isProfileSetupCompleted => _cachedProfileSetupCompleted;
+  static String? get registeredDeviceUserId => _cachedDeviceRegisteredUserId;
+  static bool get hasLatestDeviceAccount =>
+      _cachedDeviceRegisteredUserId != null &&
+      _cachedDeviceRegisteredUserId!.isNotEmpty;
+  static bool get isAccountVerified => _cachedAccountVerified;
+  static String get verifiedMethod => _cachedVerifiedMethod;
+  static String get verifiedContact => _cachedVerifiedContact;
+
+  /// Returns an existing device-bound userId (if previously started) or generates a new instant guest userId.
+  static Future<String> getOrCreateQuickStartUserId() async {
+    final deviceId = await getOrCreateDeviceId();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final localUid = prefs.getString(_keyDeviceRegisteredUserId);
+      if (localUid != null && localUid.isNotEmpty) {
+        _cachedDeviceRegisteredUserId = localUid;
+        return localUid;
+      }
+
+      final remote = await SupabaseConfig.client
+          .from('system_messages')
+          .select('content')
+          .eq('type', 'device_registration')
+          .eq('title', deviceId)
+          .limit(1)
+          .maybeSingle();
+
+      if (remote != null && remote['content'] != null) {
+        final data = jsonDecode(remote['content'].toString()) as Map<String, dynamic>;
+        final registeredUid =
+            (data['user_id'] ?? data['userId'])?.toString() ?? '';
+        if (registeredUid.isNotEmpty) {
+          _cachedDeviceRegisteredUserId = registeredUid;
+          await prefs.setString(_keyDeviceRegisteredUserId, registeredUid);
+          return registeredUid;
+        }
+      }
+    } catch (e) {
+      debugPrint('[AuthSessionManager] getOrCreateQuickStartUserId note: $e');
+    }
+    return 'quick_$deviceId';
+  }
+
+  /// Marks this account as verified via Google, Email, or Phone and persists remotely.
+  static Future<void> setAccountVerified({
+    required String method,
+    required String contact,
+    String? userId,
+  }) async {
+    final uid = userId ?? currentUserId ?? '';
+    _cachedAccountVerified = true;
+    _cachedVerifiedMethod = method;
+    _cachedVerifiedContact = contact;
+    if (contact.contains('@')) {
+      _cachedUserEmail = contact;
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyAccountVerified, true);
+      await prefs.setString(_keyVerifiedMethod, method);
+      await prefs.setString(_keyVerifiedContact, contact);
+      if (contact.contains('@')) {
+        await prefs.setString(_keyUserEmail, contact);
+      }
+
+      if (uid.isNotEmpty) {
+        await SupabaseConfig.client.from('system_messages').insert({
+          'title': uid,
+          'type': 'account_verification',
+          'content': jsonEncode({
+            'user_id': uid,
+            'method': method,
+            'contact': contact,
+            'verifiedAt': DateTime.now().toIso8601String(),
+          }),
+          'is_read': true,
+        });
+      }
+    } catch (e) {
+      debugPrint('[AuthSessionManager] setAccountVerified note: $e');
+    }
+  }
+
+  /// Restores account verification status locally or from Supabase for [userId].
+  static Future<void> restoreVerificationStatus(String userId) async {
+    if (userId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final remote = await SupabaseConfig.client
+          .from('system_messages')
+          .select('content')
+          .eq('type', 'account_verification')
+          .eq('title', userId)
+          .order('created_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+
+      if (remote != null && remote['content'] != null) {
+        final data = jsonDecode(remote['content'].toString()) as Map<String, dynamic>;
+        final method = data['method']?.toString() ?? '';
+        final contact = data['contact']?.toString() ?? '';
+        if (method.isNotEmpty) {
+          _cachedAccountVerified = true;
+          _cachedVerifiedMethod = method;
+          _cachedVerifiedContact = contact;
+          await prefs.setBool(_keyAccountVerified, true);
+          await prefs.setString(_keyVerifiedMethod, method);
+          await prefs.setString(_keyVerifiedContact, contact);
+          return;
+        }
+      }
+    } catch (e) {
+      debugPrint('[AuthSessionManager] restoreVerificationStatus note: $e');
+    }
+  }
 
   /// Returns true only if an authenticated Google/Supabase session is active
   static bool get hasActiveSession {
@@ -394,7 +529,7 @@ class AuthSessionManager {
     }
   }
 
-  /// Persists full personal profile attributes (country, language, bio, gender, age)
+  /// Persists full personal profile attributes (country, language, bio, gender, age, birthday)
   static Future<void> saveProfileDetails({
     String? name,
     String? avatarUrl,
@@ -404,6 +539,7 @@ class AuthSessionManager {
     String? bio,
     String? gender,
     int? age,
+    String? birthday,
   }) async {
     if (name != null) _cachedUserName = name;
     if (avatarUrl != null) _cachedUserAvatar = avatarUrl;
@@ -413,6 +549,7 @@ class AuthSessionManager {
     if (bio != null) _cachedUserBio = bio;
     if (gender != null) _cachedUserGender = gender;
     if (age != null) _cachedUserAge = age;
+    if (birthday != null) _cachedUserBirthday = birthday;
     _cachedProfileSetupCompleted = true;
 
     try {
@@ -425,6 +562,7 @@ class AuthSessionManager {
       if (bio != null) await prefs.setString(_keyUserBio, bio);
       if (gender != null) await prefs.setString(_keyUserGender, gender);
       if (age != null) await prefs.setInt(_keyUserAge, age);
+      if (birthday != null) await prefs.setString(_keyUserBirthday, birthday);
       await prefs.setBool(_keyProfileSetupCompleted, true);
     } catch (e) {
       debugPrint('[AuthSessionManager] Save profile details error: $e');
@@ -462,6 +600,9 @@ class AuthSessionManager {
     _cachedUserName = null;
     _cachedUserEmail = null;
     _cachedUserAvatar = null;
+    _cachedAccountVerified = false;
+    _cachedVerifiedMethod = '';
+    _cachedVerifiedContact = '';
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -469,6 +610,9 @@ class AuthSessionManager {
       await prefs.remove(_keyUserName);
       await prefs.remove(_keyUserEmail);
       await prefs.remove(_keyUserAvatar);
+      await prefs.remove(_keyAccountVerified);
+      await prefs.remove(_keyVerifiedMethod);
+      await prefs.remove(_keyVerifiedContact);
     } catch (e) {
       debugPrint('[AuthSessionManager] Remove session error: $e');
     }

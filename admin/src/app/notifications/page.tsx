@@ -71,6 +71,7 @@ export default function NotificationsPage() {
     'payout_decision',
     'report_action',
     'gem_adjust',
+    'account_verification',
   ]);
 
   useEffect(() => {

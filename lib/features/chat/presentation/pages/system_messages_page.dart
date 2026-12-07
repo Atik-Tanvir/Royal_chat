@@ -41,6 +41,7 @@ class _SystemMessagesPageState extends State<SystemMessagesPage> {
     'payout_decision',
     'report_action',
     'gem_adjust',
+    'account_verification',
   };
 
   Future<void> _fetchSystemMessages() async {

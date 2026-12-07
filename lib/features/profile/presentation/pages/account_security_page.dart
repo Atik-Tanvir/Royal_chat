@@ -6,6 +6,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../auth/presentation/pages/login_page.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
+import '../widgets/account_verification_sheet.dart';
 
 /// Nested Account & Security settings page so sensitive actions like Log Out
 /// are tucked away inside Settings rather than exposed on the main Profile tab.
@@ -89,7 +90,12 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
   Widget build(BuildContext context) {
     final profile = context.watch<ProfileBloc>().state.profile;
     final uid = profile.userId;
-    final email = AuthSessionManager.currentUserEmail ?? 'Linked to Device';
+    final isVerified = AuthSessionManager.isAccountVerified;
+    final verifiedMethod = AuthSessionManager.verifiedMethod;
+    final verifiedContact = AuthSessionManager.verifiedContact;
+    final emailDisplay = isVerified
+        ? '${verifiedMethod.toUpperCase()} • ${verifiedContact.isNotEmpty ? verifiedContact : (AuthSessionManager.currentUserEmail ?? "Verified")}'
+        : 'Quick Start (Not Verified)';
 
     return Scaffold(
       backgroundColor: const Color(0xFF041510),
@@ -137,7 +143,113 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
                 const SizedBox(height: 8),
                 _infoRow('Account ID', uid, copyable: true),
                 const SizedBox(height: 8),
-                _infoRow('Login Method', email),
+                _infoRow('Login Method', emailDisplay),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Account Verification Card (Google, Email, or Phone)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A241D),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: isVerified
+                    ? AppColors.gemEmerald.withValues(alpha: 0.4)
+                    : const Color(0xFFF59E0B).withValues(alpha: 0.55),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      isVerified
+                          ? Icons.verified_rounded
+                          : Icons.gpp_maybe_rounded,
+                      color: isVerified
+                          ? AppColors.gemEmerald
+                          : const Color(0xFFF59E0B),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isVerified
+                            ? 'Account Verified (${verifiedMethod.toUpperCase()})'
+                            : 'Verification Required for Withdrawals',
+                        style: TextStyle(
+                          color: isVerified
+                              ? AppColors.gemEmerald
+                              : const Color(0xFFF59E0B),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: (isVerified
+                                ? AppColors.gemEmerald
+                                : const Color(0xFFF59E0B))
+                            .withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        isVerified ? 'VERIFIED' : 'UNVERIFIED',
+                        style: TextStyle(
+                          color: isVerified
+                              ? AppColors.gemEmerald
+                              : const Color(0xFFF59E0B),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  isVerified
+                      ? 'Linked contact: ${verifiedContact.isNotEmpty ? verifiedContact : "Active"}. Your account is secured and eligible for payouts.'
+                      : 'You entered via Quick Start without registration. Verify with Google, Email, or Phone anytime here to secure your account and unlock cash withdrawals.',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+                if (!isVerified) ...[
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: () async {
+                      final ok = await AccountVerificationSheet.show(context);
+                      if (ok && context.mounted) {
+                        context.read<ProfileBloc>().add(LoadUserProfileEvent());
+                        setState(() {});
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFF59E0B),
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.verified_user_rounded, size: 18),
+                    label: const Text(
+                      'Verify via Google / Email / Phone',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
