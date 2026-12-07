@@ -93,9 +93,7 @@ export function analyzeWithdrawalsFraud({
     const isDuplicate = associatedUsers.length > 1;
     if (isDuplicate) {
       score += 50;
-      flags.push(
-        `🚨 Multi-Account Payout Ring: Same number/UPI used by ${associatedUsers.length} accounts (${associatedUsers.join(', ')})`
-      );
+      flags.push(`Multi-account (${associatedUsers.length})`);
     }
 
     // Rule B: Banned user attempting withdrawal (+80)
@@ -103,7 +101,7 @@ export function analyzeWithdrawalsFraud({
     const isBannedUser = Boolean(userProfile?.is_banned);
     if (isBannedUser) {
       score += 80;
-      flags.push('⛔ Banned Account: User is currently banned in Profiles database');
+      flags.push('Banned user');
     }
 
     // Rule C: Multi-account device farming check (+45)
@@ -117,18 +115,14 @@ export function analyzeWithdrawalsFraud({
     const isDeviceFarm = sharedDeviceUsers.size > 0;
     if (isDeviceFarm) {
       score += 45;
-      flags.push(
-        `📱 Device Farm Alert: Device shared with ${Array.from(sharedDeviceUsers).join(', ')}`
-      );
+      flags.push(`Shared device (${sharedDeviceUsers.size})`);
     }
 
     // Rule D: Amount vs Diamonds consistency (10,000 Diamonds = $1.00 USD) (+40)
     const expectedUsd = Number((w.gems / DIAMONDS_PER_USD).toFixed(2));
     if (w.gems > 0 && Math.abs(expectedUsd - w.amount) > 0.5) {
       score += 40;
-      flags.push(
-        `⚖️ Ledger Mismatch: ${w.gems.toLocaleString()} gems should equal $${expectedUsd}, requested $${w.amount}`
-      );
+      flags.push(`Ledger mismatch ($${expectedUsd})`);
     }
 
     // Rule E: Minimum withdrawal threshold check ($5.00 = 50,000 Diamonds) (+40)
@@ -136,9 +130,7 @@ export function analyzeWithdrawalsFraud({
     const isUnderThreshold = w.amount < minUsdThreshold || w.gems < minGems;
     if (isUnderThreshold) {
       score += 40;
-      flags.push(
-        `⚠️ Under-Threshold: Requested $${w.amount} (Minimum is $${minUsdThreshold.toFixed(2)} USD / ${minGems.toLocaleString()} gems)`
-      );
+      flags.push(`Below $${minUsdThreshold} min`);
     }
 
     // Rule F: Gateway format validation (all 10 official methods) (+35)
@@ -151,21 +143,21 @@ export function analyzeWithdrawalsFraud({
       if (!mobileRegex.test(pureDigits)) {
         isInvalidFormat = true;
         score += 35;
-        flags.push('❌ Invalid Mobile Wallet: Must be 11 digits starting with 013-019');
+        flags.push('Invalid mobile (013–019, 11 digits)');
       }
     } else if (gw.includes('rocket')) {
       const pureDigits = cleanDest.replace(/\D/g, '');
       if (!/^01[3-9]\d{8,9}$/.test(pureDigits)) {
         isInvalidFormat = true;
         score += 35;
-        flags.push('❌ Invalid Rocket Number: Must be 11 or 12 digits starting with 01');
+        flags.push('Invalid Rocket number');
       }
     } else if (gw.includes('easypaisa')) {
       const pureDigits = cleanDest.replace(/\D/g, '');
       if (!/^(?:03|923)\d{9}$/.test(pureDigits)) {
         isInvalidFormat = true;
         score += 35;
-        flags.push('❌ Invalid Easypaisa Number: Expected 11 digits starting with 03');
+        flags.push('Invalid Easypaisa number');
       }
     } else if (gw.includes('binance')) {
       const isBep20 = /^0x[a-fA-F0-9]{40}$/.test(cleanDest);
@@ -173,20 +165,20 @@ export function analyzeWithdrawalsFraud({
       if (!isBep20 && !isPayId) {
         isInvalidFormat = true;
         score += 35;
-        flags.push('❌ Invalid Binance BEP20 Address / Pay ID');
+        flags.push('Invalid Binance address');
       }
     } else if (gw.includes('epay')) {
       const validEpay = (cleanDest.includes('@') && cleanDest.length >= 6) || /^[a-zA-Z0-9._-]{5,}$/.test(cleanDest);
       if (!validEpay) {
         isInvalidFormat = true;
         score += 35;
-        flags.push('❌ Invalid Epay Email / Account ID');
+        flags.push('Invalid Epay ID');
       }
     } else if (gw.includes('pkr') || gw.includes('bank')) {
       if (cleanDest.replace(/\s+/g, '').length < 8) {
         isInvalidFormat = true;
         score += 35;
-        flags.push('❌ Invalid PKR Bank Account / IBAN (too short)');
+        flags.push('Invalid bank / IBAN');
       }
     } else {
       const hasAt = cleanDest.includes('@') && cleanDest.length >= 5;
@@ -195,7 +187,7 @@ export function analyzeWithdrawalsFraud({
       if (!hasAt && !is10to11Digit) {
         isInvalidFormat = true;
         score += 35;
-        flags.push('❌ Invalid UPI / Phone: Expected 10-11 digit phone or valid UPI ID');
+        flags.push('Invalid UPI / phone');
       }
     }
 
@@ -203,7 +195,7 @@ export function analyzeWithdrawalsFraud({
     const isUnverified = Boolean(verifiedUsers && !verifiedUsers.has(w.user_id));
     if (isUnverified) {
       score += 35;
-      flags.push('🔓 Unverified Account: User has not completed account verification');
+      flags.push('Unverified account');
     }
 
     // Rule H: Backend Security Flags (+55) (VPN/Proxy, Rooted/Emulator, Rate-Limit/S2S Abuse)
@@ -211,7 +203,7 @@ export function analyzeWithdrawalsFraud({
     const hasSecurityFlags = userSecurityFlags.length > 0;
     if (hasSecurityFlags) {
       score += 55;
-      flags.push(`🛡️ Security Flag Alert: ${userSecurityFlags.join(', ')}`);
+      flags.push(userSecurityFlags.join(', '));
     }
 
     // Rule I: 24-hour velocity burst (+25)
@@ -219,7 +211,7 @@ export function analyzeWithdrawalsFraud({
     const isVelocityAlert = velocity >= 3;
     if (isVelocityAlert) {
       score += 25;
-      flags.push(`⚡ High Velocity: ${velocity} requests created in the last 24 hours`);
+      flags.push(`${velocity} requests in 24h`);
     }
 
     let riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' = 'LOW';
