@@ -26,7 +26,39 @@ import {
   Search,
   Check,
   AlertCircle,
+  FileSearch,
+  Smartphone,
+  Globe,
+  Coins,
+  RefreshCw,
+  XCircle,
 } from 'lucide-react';
+
+interface VerificationRecord {
+  method: string;
+  contact: string;
+  verifiedAt: string;
+}
+
+interface DeviceProfileRecord {
+  deviceId: string;
+  androidId?: string;
+  model?: string;
+  osVersion?: string;
+  isEmulator?: boolean;
+  isRooted?: boolean;
+  method?: string;
+}
+
+interface CoinTxRecord {
+  id?: string;
+  user_id: string;
+  type: string;
+  amount: number;
+  balance_after?: number;
+  description?: string;
+  created_at: string;
+}
 
 // Mock fallback data strictly featuring supported gateways without country mentions
 const mockWithdrawals: WithdrawalRecord[] = [
@@ -110,6 +142,11 @@ export default function WithdrawalsPage() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(mockWithdrawals);
   const [profilesById, setProfilesById] = useState<Record<string, ProfileRecord>>({});
   const [deviceRegistrations, setDeviceRegistrations] = useState<DeviceRegRecord[]>([]);
+  const [ipLogsByUser, setIpLogsByUser] = useState<Record<string, any[]>>({});
+  const [securityFlagsByUser, setSecurityFlagsByUser] = useState<Record<string, string[]>>({});
+  const [verificationByUser, setVerificationByUser] = useState<Record<string, VerificationRecord>>({});
+  const [verifiedUsers, setVerifiedUsers] = useState<Set<string>>(new Set());
+  const [deviceProfilesByUser, setDeviceProfilesByUser] = useState<Record<string, DeviceProfileRecord>>({});
   const [filter, setFilter] = useState<'All' | 'Pending' | 'Approved' | 'Rejected'>('All');
   const [gatewayFilter, setGatewayFilter] = useState<string>('All');
   const [riskFilter, setRiskFilter] = useState<'All' | 'HighRisk' | 'LowRisk'>('All');
@@ -117,6 +154,9 @@ export default function WithdrawalsPage() {
   const [activeTx, setActiveTx] = useState<WithdrawalRecord | null>(null);
   const [actionType, setActionType] = useState<'approve' | 'reject'>('approve');
   const [proofNote, setProofNote] = useState('');
+  const [auditTargetTx, setAuditTargetTx] = useState<WithdrawalRecord | null>(null);
+  const [auditCoinTxs, setAuditCoinTxs] = useState<CoinTxRecord[]>([]);
+  const [isAuditLoading, setIsAuditLoading] = useState(false);
   const [copiedTargetId, setCopiedTargetId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
 
@@ -149,7 +189,14 @@ export default function WithdrawalsPage() {
           supabase
             .from('system_messages')
             .select('type, title, content, created_at')
-            .in('type', ['device_registration', 'withdrawal_gateways'])
+            .in('type', [
+              'device_registration',
+              'withdrawal_gateways',
+              'ip_security_log',
+              'security_flag',
+              'account_verification',
+              'reward_rate_log',
+            ])
             .order('created_at', { ascending: false }),
         ]);
 
@@ -167,30 +214,151 @@ export default function WithdrawalsPage() {
 
         if (sysData && sysData.length > 0) {
           const regs: DeviceRegRecord[] = [];
+          const ipLogs: Record<string, any[]> = {};
+          const secFlags: Record<string, string[]> = {};
+          const verByUser: Record<string, VerificationRecord> = {};
+          const verUsers = new Set<string>();
+          const devProfiles: Record<string, DeviceProfileRecord> = {};
           let savedGwLoaded = false;
+
+          const pushSecurityFlag = (uid: string, label: string) => {
+            if (!uid || !label) return;
+            if (!secFlags[uid]) secFlags[uid] = [];
+            if (!secFlags[uid].includes(label)) {
+              secFlags[uid].push(label);
+            }
+          };
+
           sysData.forEach((row: any) => {
             try {
               const parsed = JSON.parse(row.content || '{}');
+              const uid = String(parsed.user_id || parsed.userId || '').trim();
+
               if (row.type === 'device_registration') {
-                const deviceId = parsed.device_id || row.title;
-                const userId = parsed.user_id || parsed.userId;
-                if (deviceId && userId) {
+                const deviceId = parsed.device_id || parsed.deviceId || row.title;
+                if (deviceId && uid) {
                   regs.push({
                     deviceId: String(deviceId),
-                    userId: String(userId),
+                    userId: uid,
                     method: parsed.method,
                     hint: parsed.hint,
                   });
+                  const isEmulator = Boolean(parsed.is_emulator ?? parsed.isEmulator);
+                  const isRooted = Boolean(parsed.is_rooted ?? parsed.isRooted);
+                  if (!devProfiles[uid]) {
+                    devProfiles[uid] = {
+                      deviceId: String(deviceId),
+                      androidId: parsed.android_id || parsed.androidId,
+                      model: parsed.model || parsed.device_model || parsed.deviceModel,
+                      osVersion: parsed.os_version || parsed.osVersion || parsed.os,
+                      isEmulator,
+                      isRooted,
+                      method: parsed.method,
+                    };
+                  }
+                  if (isRooted) pushSecurityFlag(uid, 'Rooted Device');
+                  if (isEmulator) pushSecurityFlag(uid, 'Emulator Detected');
                 }
               } else if (row.type === 'withdrawal_gateways' && !savedGwLoaded) {
                 savedGwLoaded = true;
                 setGateways((prev) => ({ ...prev, ...parsed }));
+              } else if (row.type === 'ip_security_log') {
+                const targetUid = uid;
+                if (targetUid) {
+                  if (!ipLogs[targetUid]) ipLogs[targetUid] = [];
+                  const isVpn = Boolean(parsed.is_vpn ?? parsed.isVpn ?? parsed.isVpnOrProxy ?? parsed.vpn);
+                  const isProxy = Boolean(parsed.is_proxy ?? parsed.isProxy ?? parsed.isVpnOrProxy ?? parsed.proxy);
+                  const isTor = Boolean(parsed.is_tor ?? parsed.isTor ?? parsed.tor);
+                  const isDatacenter = Boolean(parsed.is_datacenter ?? parsed.isDatacenter);
+                  const blocked = Boolean(parsed.blocked ?? parsed.is_blocked ?? parsed.isBlocked);
+                  const ipAddr = parsed.ip || parsed.ip_address || parsed.ipAddress || 'Unknown';
+                  ipLogs[targetUid].push({
+                    ...parsed,
+                    ip: ipAddr,
+                    country: parsed.country || parsed.country_code || '—',
+                    isp: parsed.isp || parsed.org || parsed.asn || '—',
+                    isVpn,
+                    isProxy,
+                    isTor,
+                    isDatacenter,
+                    blocked,
+                    created_at: row.created_at,
+                  });
+                  if (blocked || isVpn || isProxy || isTor || isDatacenter) {
+                    const tags = [
+                      isVpn ? 'VPN' : null,
+                      isProxy ? 'Proxy' : null,
+                      isTor ? 'Tor' : null,
+                      isDatacenter ? 'Datacenter' : null,
+                    ]
+                      .filter(Boolean)
+                      .join('/');
+                    pushSecurityFlag(
+                      targetUid,
+                      `${tags || 'VPN/Proxy'} Blocked (${ipAddr})`
+                    );
+                  }
+                }
+              } else if (row.type === 'security_flag') {
+                const targetUid = uid;
+                if (targetUid) {
+                  if (Array.isArray(parsed.flags)) {
+                    parsed.flags.forEach((f: any) => pushSecurityFlag(targetUid, String(f)));
+                  }
+                  const reason =
+                    parsed.reason ||
+                    parsed.flag ||
+                    parsed.message ||
+                    parsed.category ||
+                    row.title;
+                  if (reason && reason !== targetUid) {
+                    pushSecurityFlag(targetUid, String(reason));
+                  }
+                }
+              } else if (row.type === 'account_verification') {
+                const targetUid = uid || String(row.title || '').trim();
+                const isVerified =
+                  parsed.verified !== false &&
+                  parsed.status !== 'unverified' &&
+                  parsed.status !== 'rejected';
+                if (targetUid && isVerified) {
+                  verUsers.add(targetUid);
+                  if (!verByUser[targetUid]) {
+                    verByUser[targetUid] = {
+                      method: String(parsed.method || parsed.provider || 'Email'),
+                      contact: String(
+                        parsed.contact || parsed.email || parsed.phone || parsed.identifier || 'Verified'
+                      ),
+                      verifiedAt: String(parsed.verified_at || parsed.verifiedAt || row.created_at || ''),
+                    };
+                  }
+                }
+              } else if (row.type === 'reward_rate_log') {
+                const targetUid = uid;
+                if (
+                  targetUid &&
+                  (parsed.blocked ||
+                    parsed.rate_limited ||
+                    parsed.rateLimited ||
+                    parsed.burst ||
+                    parsed.exceeded)
+                ) {
+                  pushSecurityFlag(
+                    targetUid,
+                    `Burst Rate Limit (${parsed.reason || parsed.actionType || parsed.action || 'Excessive Claims'})`
+                  );
+                }
               }
             } catch {
               // ignore non-json rows
             }
           });
           setDeviceRegistrations(regs);
+          setIpLogsByUser(ipLogs);
+          setSecurityFlagsByUser(secFlags);
+          setVerificationByUser(verByUser);
+          setVerifiedUsers(verUsers);
+          setDeviceProfilesByUser(devProfiles);
         }
       } catch {
         // Fallback to mock
@@ -220,15 +388,24 @@ export default function WithdrawalsPage() {
     return { text: `৳ ${val.toLocaleString()} BDT`, code: 'BDT', symbol: '৳', value: val };
   }
 
-  // Advanced Fraud Detection Engine (7 Rules: Multi-Account, Banned User, Device Farming, Gem Ledger, Threshold, Wallet Format, 24h Velocity)
+  // Advanced Fraud Detection Engine (Multi-Account, Banned User, Device Farming, Gem Ledger, Threshold, Wallet Format, 24h Velocity, Security Flags & Verification)
   const fraudReports = useMemo<Record<string, FraudAnalysis>>(() => {
     return analyzeWithdrawalsFraud({
       withdrawals,
       profilesById,
       deviceRegistrations,
       minUsdThreshold: gateways.minWithdrawalUsd,
+      securityFlagsByUser,
+      verifiedUsers,
     });
-  }, [withdrawals, profilesById, deviceRegistrations, gateways.minWithdrawalUsd]);
+  }, [
+    withdrawals,
+    profilesById,
+    deviceRegistrations,
+    gateways.minWithdrawalUsd,
+    securityFlagsByUser,
+    verifiedUsers,
+  ]);
 
   // Filtering
   const filtered = useMemo(() => {
@@ -272,6 +449,27 @@ export default function WithdrawalsPage() {
     navigator.clipboard.writeText(text);
     setCopiedTargetId(id);
     setTimeout(() => setCopiedTargetId(null), 2000);
+  }
+
+  async function openAuditInspector(w: WithdrawalRecord) {
+    setAuditTargetTx(w);
+    setAuditCoinTxs([]);
+    setIsAuditLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('coin_transactions')
+        .select('id, user_id, type, amount, balance_after, description, created_at')
+        .eq('user_id', w.user_id)
+        .order('created_at', { ascending: false })
+        .limit(25);
+      if (!error && Array.isArray(data)) {
+        setAuditCoinTxs(data as CoinTxRecord[]);
+      }
+    } catch (err) {
+      console.error('Failed to load coin_transactions audit ledger:', err);
+    } finally {
+      setIsAuditLoading(false);
+    }
   }
 
   function autoGenerateTrxId() {
@@ -442,7 +640,7 @@ export default function WithdrawalsPage() {
             <span>Payout Requests & Fraud Protection</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Manual Admin payouts: bKash, Nagad, Binance (BEP20), Rocket, Epay, Google Pay, PhonePe, Paytm, PKR Bank Transfer &amp; Easypaisa • Min $5.00 USD (50,000 💎)
+            Pending / Under Review — Manual Admin Approval Only (IP/VPN, Device Fingerprint &amp; Earning Ledger Verified) • bKash, Nagad, Binance (BEP20), Rocket, Epay, Google Pay, PhonePe, Paytm, PKR Bank Transfer &amp; Easypaisa • Min $5.00 USD (50,000 💎)
           </p>
         </div>
 
@@ -782,32 +980,43 @@ export default function WithdrawalsPage() {
 
                   {/* Action */}
                   <td className="py-3 px-4 text-right">
-                    {w.status === 'Pending' ? (
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => {
-                            setActiveTx(w);
-                            setActionType('approve');
-                            setProofNote('');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          onClick={() => {
-                            setActiveTx(w);
-                            setActionType('reject');
-                            setProofNote('');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-bold text-xs"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-slate-500 text-xs">Completed</span>
-                    )}
+                    <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => openAuditInspector(w)}
+                        title="Inspect Verification, Device Fingerprint, IP Logs & Earning Ledger"
+                        className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-bold text-xs inline-flex items-center gap-1 transition-colors"
+                      >
+                        <FileSearch className="w-3.5 h-3.5" />
+                        <span>Inspect Audit</span>
+                      </button>
+                      {w.status === 'Pending' ? (
+                        <>
+                          <button
+                            onClick={() => {
+                              setActiveTx(w);
+                              setActionType('approve');
+                              setProofNote('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            onClick={() => {
+                              setActiveTx(w);
+                              setActionType('reject');
+                              setProofNote('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-bold text-xs"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-slate-500 text-xs px-1">Completed</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -960,6 +1169,390 @@ export default function WithdrawalsPage() {
           </form>
         </Modal>
       )}
+
+      {/* Manual Payout Audit & Security Inspector Modal */}
+      {auditTargetTx && (() => {
+        const uid = auditTargetTx.user_id;
+        const verInfo = verificationByUser[uid];
+        const isVerified = verifiedUsers.has(uid) || Boolean(verInfo);
+        const devProfile = deviceProfilesByUser[uid];
+        const userRegs = deviceRegistrations.filter((r) => r.userId === uid);
+        const activeDeviceId = devProfile?.deviceId || userRegs[0]?.deviceId || '';
+        const accountsOnDevice = activeDeviceId
+          ? Array.from(
+              new Set(
+                deviceRegistrations
+                  .filter((r) => r.deviceId === activeDeviceId)
+                  .map((r) => r.userId)
+              )
+            )
+          : [];
+        const userIpLogs = ipLogsByUser[uid] || [];
+        const userSecFlags = securityFlagsByUser[uid] || [];
+        const auditReport = fraudReports[auditTargetTx.id];
+
+        return (
+          <Modal
+            isOpen={true}
+            onClose={() => setAuditTargetTx(null)}
+            title={`Manual Payout Audit & Security Inspector • ${auditTargetTx.id}`}
+            maxWidth="2xl"
+          >
+            <div className="max-h-[75vh] overflow-y-auto pr-1 space-y-4 text-xs">
+              {/* Top User & Risk Summary */}
+              <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={auditTargetTx.user_avatar}
+                    alt={auditTargetTx.user_name}
+                    className="w-10 h-10 rounded-full object-cover border border-white/15"
+                  />
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-black text-white">{auditTargetTx.user_name}</span>
+                      <span className="text-[11px] font-mono text-slate-400">({uid})</span>
+                      <Badge
+                        variant={
+                          auditReport?.riskLevel === 'HIGH'
+                            ? 'rose'
+                            : auditReport?.riskLevel === 'MEDIUM'
+                            ? 'amber'
+                            : 'emerald'
+                        }
+                      >
+                        {auditReport?.riskLevel || 'LOW'} RISK ({auditReport?.score ?? 0})
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {auditTargetTx.gateway} •{' '}
+                      <span className="text-amber-300 font-mono">
+                        {extractTargetNumber(auditTargetTx.account_number, auditTargetTx.gateway)}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <div className="text-left sm:text-right">
+                  <div className="text-base font-black text-emerald-400">
+                    {formatUSD(auditTargetTx.amount)}
+                  </div>
+                  <div className="text-[11px] font-mono text-amber-300">
+                    {getLocalPayout(auditTargetTx.gateway, auditTargetTx.amount).text} •{' '}
+                    {formatGems(auditTargetTx.gems)} 💎
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Security & Fraud Flags */}
+              {(userSecFlags.length > 0 || (auditReport?.flags?.length || 0) > 0) && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-1">
+                  <div className="flex items-center gap-1.5 text-rose-300 font-bold text-xs">
+                    <ShieldAlert className="w-4 h-4 text-rose-400" />
+                    <span>Security &amp; Fraud Signals</span>
+                  </div>
+                  {Array.from(new Set([...(auditReport?.flags || []), ...userSecFlags])).map(
+                    (flag, idx) => (
+                      <p key={idx} className="text-[11px] text-rose-300">
+                        • {flag}
+                      </p>
+                    )
+                  )}
+                </div>
+              )}
+
+              {/* 1. Account Verification Status */}
+              <div className="p-3.5 rounded-xl bg-black/30 border border-[#1C3830] space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-white flex items-center gap-1.5">
+                    {isVerified ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-amber-400" />
+                    )}
+                    <span>1. Account Verification Status</span>
+                  </h4>
+                  <Badge variant={isVerified ? 'emerald' : 'rose'}>
+                    {isVerified ? `${verInfo?.method || 'Verified'} Verified` : 'UNVERIFIED'}
+                  </Badge>
+                </div>
+                {isVerified ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
+                    <div className="p-2 rounded-lg bg-white/5 border border-white/5">
+                      <span className="text-slate-400 block">Method</span>
+                      <span className="text-emerald-300 font-bold">{verInfo?.method || 'Verified'}</span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white/5 border border-white/5">
+                      <span className="text-slate-400 block">Verified Contact</span>
+                      <span className="text-white font-mono break-all">{verInfo?.contact || 'On record'}</span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white/5 border border-white/5">
+                      <span className="text-slate-400 block">Verified At</span>
+                      <span className="text-slate-200 font-mono">
+                        {verInfo?.verifiedAt ? formatDate(verInfo.verifiedAt) : '—'}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                    <span>
+                      UNVERIFIED ACCOUNT: No Google, Email, or Phone verification record found. Verify user identity before disbursing payout.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Device Fingerprint & Multi-Account History */}
+              <div className="p-3.5 rounded-xl bg-black/30 border border-[#1C3830] space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-white flex items-center gap-1.5">
+                    <Smartphone className="w-4 h-4 text-purple-400" />
+                    <span>2. Device Fingerprint &amp; Multi-Account History</span>
+                  </h4>
+                  <Badge
+                    variant={
+                      accountsOnDevice.length > 1 || devProfile?.isEmulator || devProfile?.isRooted
+                        ? 'rose'
+                        : 'emerald'
+                    }
+                  >
+                    {accountsOnDevice.length > 0
+                      ? `${accountsOnDevice.length} Account${accountsOnDevice.length > 1 ? 's' : ''} on Device`
+                      : 'No Device Record'}
+                  </Badge>
+                </div>
+
+                {devProfile || activeDeviceId ? (
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                      <div className="p-2 rounded-lg bg-white/5 border border-white/5">
+                        <span className="text-slate-400 block">Device ID</span>
+                        <span className="text-white font-mono break-all">{activeDeviceId || '—'}</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white/5 border border-white/5">
+                        <span className="text-slate-400 block">Android ID</span>
+                        <span className="text-white font-mono break-all">{devProfile?.androidId || '—'}</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white/5 border border-white/5">
+                        <span className="text-slate-400 block">Model / OS</span>
+                        <span className="text-slate-200">
+                          {devProfile?.model || 'Unknown'} {devProfile?.osVersion ? `(${devProfile.osVersion})` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          devProfile?.isEmulator
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        }`}
+                      >
+                        Emulator: {devProfile?.isEmulator ? 'YES (FLAGGED)' : 'No'}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          devProfile?.isRooted
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        }`}
+                      >
+                        Rooted: {devProfile?.isRooted ? 'YES (FLAGGED)' : 'No'}
+                      </span>
+                      {devProfile?.method && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white/5 text-slate-300 border border-white/10">
+                          Auth: {devProfile.method}
+                        </span>
+                      )}
+                    </div>
+
+                    {accountsOnDevice.length > 1 && (
+                      <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300">
+                        Multi-Account Device Farm: {accountsOnDevice.length} accounts linked to this device ({accountsOnDevice.join(', ')}).
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    No device registration fingerprint found for this user.
+                  </p>
+                )}
+              </div>
+
+              {/* 3. IP & VPN / Proxy / Tor Activity Logs */}
+              <div className="p-3.5 rounded-xl bg-black/30 border border-[#1C3830] space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-white flex items-center gap-1.5">
+                    <Globe className="w-4 h-4 text-cyan-400" />
+                    <span>3. IP &amp; VPN / Proxy / Tor Activity Logs</span>
+                  </h4>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {userIpLogs.length} log{userIpLogs.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+
+                {userIpLogs.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg border border-white/10">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-white/5 text-slate-400 uppercase text-[10px]">
+                        <tr>
+                          <th className="py-1.5 px-2.5">IP Address</th>
+                          <th className="py-1.5 px-2.5">Country / ISP</th>
+                          <th className="py-1.5 px-2.5">Status</th>
+                          <th className="py-1.5 px-2.5 text-right">Time</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {userIpLogs.slice(0, 15).map((log, i) => {
+                          const isFlagged = Boolean(log.blocked || log.isVpn || log.isProxy || log.isTor);
+                          return (
+                            <tr key={i} className={isFlagged ? 'bg-rose-950/20' : ''}>
+                              <td className="py-1.5 px-2.5 font-mono text-white">{log.ip || '—'}</td>
+                              <td className="py-1.5 px-2.5 text-slate-300">
+                                <span className="font-bold">{log.country || '—'}</span>
+                                {log.isp && log.isp !== '—' ? ` • ${log.isp}` : ''}
+                              </td>
+                              <td className="py-1.5 px-2.5">
+                                {isFlagged ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
+                                    {log.blocked ? 'BLOCKED' : 'FLAGGED'}{' '}
+                                    {[
+                                      log.isVpn ? 'VPN' : null,
+                                      log.isProxy ? 'Proxy' : null,
+                                      log.isTor ? 'Tor' : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join('/')}
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                                    Clean
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right text-slate-400 font-mono">
+                                {log.created_at ? formatDate(log.created_at) : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    No IP or VPN/Proxy/Tor activity logs recorded for this user.
+                  </p>
+                )}
+              </div>
+
+              {/* 4. Coin & Diamond Earning Sources Ledger */}
+              <div className="p-3.5 rounded-xl bg-black/30 border border-[#1C3830] space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-white flex items-center gap-1.5">
+                    <Coins className="w-4 h-4 text-amber-400" />
+                    <span>4. Coin &amp; Diamond Earning Sources Ledger (Last 25)</span>
+                  </h4>
+                  {isAuditLoading && (
+                    <span className="inline-flex items-center gap-1 text-[10px] text-cyan-300">
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <span>Querying live ledger...</span>
+                    </span>
+                  )}
+                </div>
+
+                {isAuditLoading ? (
+                  <div className="py-6 text-center text-slate-400 text-[11px]">
+                    Loading live coin_transactions for {uid}...
+                  </div>
+                ) : auditCoinTxs.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg border border-white/10">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-white/5 text-slate-400 uppercase text-[10px]">
+                        <tr>
+                          <th className="py-1.5 px-2.5">Source Type</th>
+                          <th className="py-1.5 px-2.5">Amount</th>
+                          <th className="py-1.5 px-2.5">Description</th>
+                          <th className="py-1.5 px-2.5 text-right">Created At</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {auditCoinTxs.map((tx, idx) => (
+                          <tr key={tx.id || idx} className="hover:bg-white/[0.02]">
+                            <td className="py-1.5 px-2.5">
+                              <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-[10px] text-slate-200">
+                                {tx.type}
+                              </span>
+                            </td>
+                            <td
+                              className={`py-1.5 px-2.5 font-mono font-bold ${
+                                tx.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {tx.amount >= 0 ? `+${tx.amount.toLocaleString()}` : tx.amount.toLocaleString()}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-300">
+                              {tx.description || '—'}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-right text-slate-400 font-mono whitespace-nowrap">
+                              {tx.created_at ? formatDate(tx.created_at) : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    No rows returned in coin_transactions for {uid}.
+                  </p>
+                )}
+              </div>
+
+              {/* Footer Actions */}
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-white/10">
+                {auditTargetTx.status === 'Pending' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tx = auditTargetTx;
+                        setAuditTargetTx(null);
+                        setActiveTx(tx);
+                        setActionType('reject');
+                        setProofNote('');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-bold text-xs"
+                    >
+                      Reject Withdrawal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tx = auditTargetTx;
+                        setAuditTargetTx(null);
+                        setActiveTx(tx);
+                        setActionType('approve');
+                        setProofNote('');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs"
+                    >
+                      Proceed to Approve
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAuditTargetTx(null)}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }

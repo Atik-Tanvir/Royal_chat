@@ -5,6 +5,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'supabase_config.dart';
+import '../services/security_guard_service.dart';
 
 /// Manages active authentication session, persistent user identification,
 /// single-account-per-device lock, and one-time 2,000-coin lifetime signup bonus.
@@ -169,6 +170,7 @@ class AuthSessionManager {
           .maybeSingle();
 
       if (remote == null) {
+        final fp = await SecurityGuardService.getDeviceFingerprint(deviceId);
         await SupabaseConfig.client.from('system_messages').insert({
           'title': deviceId,
           'type': 'device_registration',
@@ -178,6 +180,12 @@ class AuthSessionManager {
             'userId': userId,
             'method': authMethod,
             'hint': hint,
+            'android_id': fp.androidId,
+            'device_model': fp.model,
+            'manufacturer': fp.manufacturer,
+            'os_version': fp.osVersion,
+            'is_emulator': fp.isEmulator,
+            'is_rooted': fp.isRooted,
             'registeredAt': DateTime.now().toIso8601String(),
           }),
           'is_read': true,

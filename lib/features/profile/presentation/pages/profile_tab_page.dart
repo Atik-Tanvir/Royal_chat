@@ -27,6 +27,7 @@ import '../../../moments/presentation/pages/social_profile_page.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/payout_methods_sheet.dart';
 import '../../../../core/services/payout_methods_service.dart';
+import '../../../../core/services/security_guard_service.dart';
 import '../../../../core/widgets/payment_method_logo.dart';
 
 class ProfileTabPage extends StatelessWidget {
@@ -879,6 +880,8 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
   final TextEditingController _usdController = TextEditingController(text: '5.00');
   List<BoundPayoutAccount> _boundAccounts = [];
   bool _saveAsDefault = true;
+  bool _isSubmitting = false;
+  String? _securityError;
 
   @override
   void initState() {
@@ -972,7 +975,7 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
         final defaultAcc = _defaultAccount;
         final bool hasDefaultMethod = defaultAcc != null;
         final bool canSubmit =
-            hasMinBalance && hasDefaultMethod && isAccountVerified;
+            hasMinBalance && hasDefaultMethod && isAccountVerified && !_isSubmitting;
 
         final isUsdOrCrypto = spec.currencyCode == 'USD' || spec.currencyCode == 'USDT';
         final formattedLocal = isUsdOrCrypto
@@ -1488,10 +1491,38 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                       border: Border.all(color: Colors.white10),
                     ),
                     child: Text(
-                      '📌 Admin will manually transfer $formattedLocal to your $_selectedGateway account upon review (${spec.arrivalLabel}). Minimum threshold is strictly \$${CurrencyConstants.minWithdrawalUsd.toStringAsFixed(2)} USD (50,000 Diamonds).',
+                      '📌 All withdrawals enter Pending / Under Review for manual Admin approval after IP/VPN, device & ledger audit. Admin will transfer $formattedLocal to your $_selectedGateway account (${spec.arrivalLabel}). Minimum threshold is strictly \$${CurrencyConstants.minWithdrawalUsd.toStringAsFixed(2)} USD (50,000 Diamonds).',
                       style: const TextStyle(color: Colors.white54, fontSize: 11),
                     ),
                   ),
+                  if (_securityError != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.redAccent.withValues(alpha: 0.7)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.gpp_bad_rounded, color: Colors.redAccent, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _securityError!,
+                              style: const TextStyle(
+                                color: Colors.redAccent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
 
                   ElevatedButton(
@@ -1538,6 +1569,33 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                                   content: Text(
                                     'Insufficient diamond balance. Max withdrawable is \$${maxWithdrawableUsd.toStringAsFixed(2)} (${currentGems.toInt()} 💎).',
                                   ),
+                                  backgroundColor: Colors.redAccent,
+                                ),
+                              );
+                              return;
+                            }
+
+                            setState(() {
+                              _isSubmitting = true;
+                              _securityError = null;
+                            });
+
+                            final secCheck = await SecurityGuardService.precheckAction(
+                              action: 'withdrawal',
+                              userId: state.profile.userId,
+                            );
+                            if (!context.mounted) return;
+
+                            if (!secCheck.allowed) {
+                              final errMsg = secCheck.reason ??
+                                  'Withdrawal blocked by security policy.';
+                              setState(() {
+                                _isSubmitting = false;
+                                _securityError = errMsg;
+                              });
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('⛔ $errMsg'),
                                   backgroundColor: Colors.redAccent,
                                 ),
                               );
@@ -1595,13 +1653,15 @@ class _WithdrawalModalSheetState extends State<_WithdrawalModalSheet> {
                             );
                           },
                     child: Text(
-                      !isAccountVerified
-                          ? 'Verify Google, Email or Phone First'
-                          : !hasDefaultMethod
-                              ? 'Set Default Payout Method First'
-                              : !hasMinBalance
-                                  ? 'Requires at least \$5.00 USD (50,000 💎)'
-                                  : 'Submit Withdrawal Request (\$${usdAmount.toStringAsFixed(2)})',
+                      _isSubmitting
+                          ? 'Running Security Check...'
+                          : !isAccountVerified
+                              ? 'Verify Google, Email or Phone First'
+                              : !hasDefaultMethod
+                                  ? 'Set Default Payout Method First'
+                                  : !hasMinBalance
+                                      ? 'Requires at least \$5.00 USD (50,000 💎)'
+                                      : 'Submit Withdrawal Request (\$${usdAmount.toStringAsFixed(2)})',
                       style: TextStyle(
                         color: canSubmit ? Colors.black : Colors.white60,
                         fontWeight: FontWeight.bold,

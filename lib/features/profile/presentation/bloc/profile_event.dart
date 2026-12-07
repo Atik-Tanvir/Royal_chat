@@ -74,14 +74,16 @@ class ConvertCoinsToGemsEvent extends ProfileEvent {
 class ClaimDailyRewardEvent extends ProfileEvent {
   final int dayNumber;
   final double rewardCoins;
+  final bool alreadyCreditedOnServer;
 
   const ClaimDailyRewardEvent({
     required this.dayNumber,
     required this.rewardCoins,
+    this.alreadyCreditedOnServer = false,
   });
 
   @override
-  List<Object?> get props => [dayNumber, rewardCoins];
+  List<Object?> get props => [dayNumber, rewardCoins, alreadyCreditedOnServer];
 }
 
 class ProfileBalancesUpdatedFromRealtimeEvent extends ProfileEvent {
@@ -153,12 +155,14 @@ class DeductCoinsEvent extends ProfileEvent {
 class CreditGemsEvent extends ProfileEvent {
   final double amount;
   final String description;
+  final bool alreadyCreditedOnServer;
 
   const CreditGemsEvent({
     required this.amount,
     required this.description,
+    this.alreadyCreditedOnServer = false,
   });
 
   @override
-  List<Object?> get props => [amount, description];
+  List<Object?> get props => [amount, description, alreadyCreditedOnServer];
 }

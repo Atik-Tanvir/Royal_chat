@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/security_guard_service.dart';
 import '../../../../core/widgets/royal_coin_icon.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
@@ -42,6 +44,7 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
   bool _claimedToday = false;
   bool _monthCompleted = false;
   bool _isLoading = true;
+  bool _isClaiming = false;
 
   @override
   void initState() {
@@ -92,7 +95,8 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
   }
 
   Future<void> _claimReward() async {
-    if (_isLoading || _claimedToday || _monthCompleted) return;
+    if (_isLoading || _isClaiming || _claimedToday || _monthCompleted) return;
+    final profileBloc = context.read<ProfileBloc>();
 
     final now = DateTime.now();
     final currentMonth = now.toIso8601String().substring(0, 7);
@@ -122,20 +126,49 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
     final targetDay = (savedCount + 1).clamp(1, 30);
     final rewardCoins = _monthlyRewards[targetDay - 1].toDouble();
 
+    setState(() => _isClaiming = true);
+    final userId = AuthSessionManager.currentUserId ??
+        profileBloc.state.profile.userId;
+    final claimRes = await SecurityGuardService.claimRewardServerVerified(
+      actionType: 'daily_checkin',
+      userId: userId,
+      amount: rewardCoins,
+      currency: 'coin',
+      description: 'Day $targetDay Daily Check-in Reward',
+    );
+    if (!mounted) return;
+
+    if (!claimRes.ok) {
+      setState(() => _isClaiming = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            claimRes.blockedReason ??
+                'Daily check-in blocked by security policy.',
+          ),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     await prefs.setString(_prefMonthKey, currentMonth);
     await prefs.setInt(_prefDaysKey, targetDay);
     await prefs.setString(_prefLastDateKey, todayStr);
 
     if (!mounted) return;
 
-    context.read<ProfileBloc>().add(
+    profileBloc.add(
           ClaimDailyRewardEvent(
             dayNumber: targetDay,
             rewardCoins: rewardCoins,
+            alreadyCreditedOnServer: claimRes.verifiedByServer,
           ),
         );
 
     setState(() {
+      _isClaiming = false;
       _claimedCount = targetDay;
       _nextDayNumber = targetDay;
       _claimedToday = true;
@@ -240,7 +273,9 @@ class _SignInRewardDialogState extends State<SignInRewardDialog> {
 
                 // Bottom Action Button: "Claim Daily Reward"
                 GestureDetector(
-                  onTap: (_claimedToday || _monthCompleted) ? null : _claimReward,
+                  onTap: (_claimedToday || _monthCompleted || _isClaiming)
+                      ? null
+                      : _claimReward,
                   child: Container(
                     width: double.infinity,
                     height: 48,

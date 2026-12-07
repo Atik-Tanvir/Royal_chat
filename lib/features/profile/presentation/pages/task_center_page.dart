@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/security_guard_service.dart';
 import '../../../../core/widgets/currency_badge.dart';
 import '../../../../core/widgets/gemgala_background.dart';
 import '../../../../core/widgets/royal_coin_icon.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
 import '../bloc/profile_state.dart';
+import '../widgets/account_verification_sheet.dart';
 import 'coins_wallet_page.dart';
 
 class TaskItem {
@@ -129,6 +132,7 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
   ];
 
   final Set<int> _openedChests = {};
+  bool _isClaiming = false;
 
   @override
   void initState() {
@@ -163,8 +167,34 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
     return total;
   }
 
-  void _claimTask(TaskItem task) async {
-    if (task.isClaimed || !task.isCompleted) return;
+  Future<void> _claimTask(TaskItem task) async {
+    if (_isClaiming || task.isClaimed || !task.isCompleted) return;
+
+    setState(() => _isClaiming = true);
+    final userId = AuthSessionManager.currentUserId ??
+        context.read<ProfileBloc>().state.profile.userId;
+    final claimRes = await SecurityGuardService.claimRewardServerVerified(
+      actionType: 'daily_task',
+      userId: userId,
+      amount: task.rewardCoins.toDouble(),
+      currency: 'coin',
+      description: 'Task Center: ${task.title}',
+    );
+    if (!mounted) return;
+
+    if (!claimRes.ok) {
+      setState(() => _isClaiming = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            claimRes.blockedReason ?? 'Reward claim blocked by security policy.',
+          ),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
 
     final today = DateTime.now().toIso8601String().substring(0, 10);
     final prefs = await SharedPreferences.getInstance();
@@ -177,10 +207,12 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
           ClaimDailyRewardEvent(
             dayNumber: 1,
             rewardCoins: task.rewardCoins.toDouble(),
+            alreadyCreditedOnServer: claimRes.verifiedByServer,
           ),
         );
 
     setState(() {
+      _isClaiming = false;
       final index = _tasks.indexWhere((t) => t.id == task.id);
       if (index != -1) {
         _tasks[index] = _tasks[index].copyWith(isClaimed: true);
@@ -197,7 +229,9 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
     );
   }
 
-  void _openChest(int requiredPoints, int rewardGems) {
+  Future<void> _openChest(int requiredPoints, int rewardGems) async {
+    if (_isClaiming) return;
+
     if (_dailyPoints < requiredPoints) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -218,19 +252,61 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
       return;
     }
 
+    if (!AuthSessionManager.isAccountVerified) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Verify your Google, Email, or Phone account to unlock withdrawable Diamond Mystery Chests.',
+          ),
+          backgroundColor: Color(0xFFF59E0B),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      final verified = await AccountVerificationSheet.show(context);
+      if (!verified || !mounted) return;
+    }
+
+    setState(() => _isClaiming = true);
+    final userId = AuthSessionManager.currentUserId ??
+        context.read<ProfileBloc>().state.profile.userId;
+    final claimRes = await SecurityGuardService.claimRewardServerVerified(
+      actionType: 'task_chest',
+      userId: userId,
+      amount: rewardGems.toDouble(),
+      currency: 'gem',
+      description: 'Mystery Chest ($requiredPoints pts) Diamond Reward',
+    );
+    if (!mounted) return;
+
+    if (!claimRes.ok) {
+      setState(() => _isClaiming = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            claimRes.blockedReason ?? 'Chest reward blocked by security policy.',
+          ),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     final today = DateTime.now().toIso8601String().substring(0, 10);
-    SharedPreferences.getInstance().then((prefs) {
-      prefs.setBool('chest_${requiredPoints}_$today', true);
-    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('chest_${requiredPoints}_$today', true);
+    if (!mounted) return;
 
     context.read<ProfileBloc>().add(
           CreditGemsEvent(
             amount: rewardGems.toDouble(),
             description: 'Mystery Chest ($requiredPoints pts) Diamond Reward',
+            alreadyCreditedOnServer: claimRes.verifiedByServer,
           ),
         );
 
     setState(() {
+      _isClaiming = false;
       _openedChests.add(requiredPoints);
     });
 

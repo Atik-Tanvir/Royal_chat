@@ -274,6 +274,11 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     WithdrawGemsEvent event,
     Emitter<ProfileState> emit,
   ) async {
+    if (!AuthSessionManager.isAccountVerified) {
+      debugPrint('[ProfileBloc] Withdrawal rejected: Account verification is required');
+      return;
+    }
+
     // Minimum threshold: 50,000 Diamonds ($5.00 USD)
     if (event.gems < CurrencyConstants.minWithdrawalDiamonds) {
       debugPrint('[ProfileBloc] Withdrawal rejected: Minimum is 50,000 Diamonds (\$5.00 USD)');
@@ -425,9 +430,21 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     emit(state.copyWith(profile: updatedProfile));
 
     try {
-      await SupabaseConfig.client.from('profiles').update({
-        'coin_balance': newCoins,
-      }).eq('id', state.profile.userId);
+      if (!event.alreadyCreditedOnServer) {
+        await SupabaseConfig.client.from('profiles').update({
+          'coin_balance': newCoins,
+        }).eq('id', state.profile.userId);
+
+        await WalletTransactionService.recordSupabaseCoinTransaction(
+          userId: state.profile.userId,
+          type: 'daily_reward',
+          amount: event.rewardCoins,
+          balanceAfter: newCoins,
+          description: 'Day ${event.dayNumber} Reward',
+        );
+      } else {
+        add(LoadUserProfileEvent());
+      }
 
       final tx = WalletTransaction(
         id: 'RW-${DateTime.now().millisecondsSinceEpoch}',
@@ -441,13 +458,6 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         createdAt: DateTime.now(),
       );
       await WalletTransactionService.recordTransaction(tx);
-      await WalletTransactionService.recordSupabaseCoinTransaction(
-        userId: state.profile.userId,
-        type: 'daily_reward',
-        amount: event.rewardCoins,
-        balanceAfter: newCoins,
-        description: 'Day ${event.dayNumber} Reward',
-      );
       add(LoadTransactionsEvent());
     } catch (e) {
       debugPrint('[ProfileBloc] Daily reward error: $e');
@@ -588,13 +598,17 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
 
     final uid = state.profile.userId;
     if (uid.isNotEmpty) {
-      try {
-        await SupabaseConfig.client
-            .from('profiles')
-            .update({'gem_balance': newGems})
-            .eq('id', uid);
-      } catch (e) {
-        debugPrint('[ProfileBloc] Credit gems Supabase error: $e');
+      if (!event.alreadyCreditedOnServer) {
+        try {
+          await SupabaseConfig.client
+              .from('profiles')
+              .update({'gem_balance': newGems})
+              .eq('id', uid);
+        } catch (e) {
+          debugPrint('[ProfileBloc] Credit gems Supabase error: $e');
+        }
+      } else {
+        add(LoadUserProfileEvent());
       }
       await WalletTransactionService.recordTransaction(
         WalletTransaction(

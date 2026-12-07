@@ -42,6 +42,11 @@ class _SystemMessagesPageState extends State<SystemMessagesPage> {
     'report_action',
     'gem_adjust',
     'account_verification',
+    'ip_security_log',
+    'security_flag',
+    'reward_rate_log',
+    's2s_postback_tx',
+    'security_config',
   };
 
   Future<void> _fetchSystemMessages() async {

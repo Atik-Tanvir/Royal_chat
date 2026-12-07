@@ -13,6 +13,8 @@ export interface FraudAnalysis {
   isVelocityAlert: boolean;
   isBannedUser: boolean;
   isDeviceFarm: boolean;
+  isUnverified?: boolean;
+  hasSecurityFlags?: boolean;
 }
 
 export interface DeviceRegRecord {
@@ -35,11 +37,15 @@ export function analyzeWithdrawalsFraud({
   profilesById = {},
   deviceRegistrations = [],
   minUsdThreshold = 5.0,
+  securityFlagsByUser,
+  verifiedUsers,
 }: {
   withdrawals: WithdrawalRecord[];
   profilesById?: Record<string, ProfileRecord>;
   deviceRegistrations?: DeviceRegRecord[];
   minUsdThreshold?: number;
+  securityFlagsByUser?: Record<string, string[]>;
+  verifiedUsers?: Set<string>;
 }): Record<string, FraudAnalysis> {
   const reports: Record<string, FraudAnalysis> = {};
 
@@ -193,7 +199,22 @@ export function analyzeWithdrawalsFraud({
       }
     }
 
-    // Rule G: 24-hour velocity burst (+25)
+    // Rule G: Unverified Account (+35)
+    const isUnverified = Boolean(verifiedUsers && !verifiedUsers.has(w.user_id));
+    if (isUnverified) {
+      score += 35;
+      flags.push('🔓 Unverified Account: User has not completed account verification');
+    }
+
+    // Rule H: Backend Security Flags (+55) (VPN/Proxy, Rooted/Emulator, Rate-Limit/S2S Abuse)
+    const userSecurityFlags = securityFlagsByUser?.[w.user_id] || [];
+    const hasSecurityFlags = userSecurityFlags.length > 0;
+    if (hasSecurityFlags) {
+      score += 55;
+      flags.push(`🛡️ Security Flag Alert: ${userSecurityFlags.join(', ')}`);
+    }
+
+    // Rule I: 24-hour velocity burst (+25)
     const velocity = userVelocity[w.user_id] || 0;
     const isVelocityAlert = velocity >= 3;
     if (isVelocityAlert) {
@@ -208,10 +229,11 @@ export function analyzeWithdrawalsFraud({
       isBannedUser ||
       isDeviceFarm ||
       isUnderThreshold ||
-      isInvalidFormat
+      isInvalidFormat ||
+      hasSecurityFlags
     ) {
       riskLevel = 'HIGH';
-    } else if (score >= 20 || isVelocityAlert) {
+    } else if (score >= 20 || isVelocityAlert || isUnverified) {
       riskLevel = 'MEDIUM';
     }
 
@@ -227,6 +249,8 @@ export function analyzeWithdrawalsFraud({
       isVelocityAlert,
       isBannedUser,
       isDeviceFarm,
+      isUnverified,
+      hasSecurityFlags,
     };
   });
 

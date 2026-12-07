@@ -24,6 +24,10 @@ import {
   ExternalLink,
   Database,
   RefreshCw,
+  ShieldAlert,
+  Copy,
+  Check,
+  Link2,
 } from 'lucide-react';
 
 export default function SettingsPage() {
@@ -85,7 +89,51 @@ export default function SettingsPage() {
   const [testUploadResult, setTestUploadResult] = useState<string | null>(null);
   const [isUploadingTest, setIsUploadingTest] = useState(false);
 
+  // Security, Anti-Fraud & S2S Postback (A-Z)
+  const [securityConfig, setSecurityConfig] = useState({
+    blockVpnProxy: true,
+    blockRootedEmulator: true,
+    dailyCooldownHours: 20,
+    hourlyRewardLimit: 8,
+    dailyRewardLimit: 25,
+    burstCooldownSeconds: 15,
+    cpxAppId: '',
+    cpxSecureHash: '',
+    cpxSecureHashMasked: '',
+    hasSecureHash: false,
+    postbackTemplateUrl: '',
+  });
+  const [isSecuritySaving, setIsSecuritySaving] = useState(false);
+  const [securitySaveMsg, setSecuritySaveMsg] = useState('');
+  const [copiedPostback, setCopiedPostback] = useState(false);
+  const [originBase, setOriginBase] = useState('');
+
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setOriginBase(window.location.origin);
+    }
+
+    fetch('/api/security/config', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const cfg = data.config || data;
+        setSecurityConfig({
+          blockVpnProxy: Boolean(cfg.blockVpnProxy ?? true),
+          blockRootedEmulator: Boolean(cfg.blockRootedEmulator ?? true),
+          dailyCooldownHours: Number(cfg.dailyCooldownHours ?? 20),
+          hourlyRewardLimit: Number(cfg.hourlyRewardLimit ?? 8),
+          dailyRewardLimit: Number(cfg.dailyRewardLimit ?? 25),
+          burstCooldownSeconds: Number(cfg.burstCooldownSeconds ?? 15),
+          cpxAppId: String(cfg.cpxAppId ?? ''),
+          cpxSecureHash: String(cfg.cpxSecureHashMasked ?? ''),
+          cpxSecureHashMasked: String(cfg.cpxSecureHashMasked ?? ''),
+          hasSecureHash: Boolean(cfg.hasSecureHash),
+          postbackTemplateUrl: String(cfg.postbackTemplateUrl ?? ''),
+        });
+      })
+      .catch((err) => console.error('Failed to load security config', err));
+
     fetch('/api/storage/config')
       .then((res) => res.json())
       .then((data) => {
@@ -209,6 +257,68 @@ export default function SettingsPage() {
       console.error('Failed to save app_settings:', err);
     }
     setTimeout(() => setIsSaved(false), 2500);
+  }
+
+  async function handleSaveSecurityConfig() {
+    setIsSecuritySaving(true);
+    setSecuritySaveMsg('');
+    try {
+      const payload = {
+        blockVpnProxy: securityConfig.blockVpnProxy,
+        blockRootedEmulator: securityConfig.blockRootedEmulator,
+        dailyCooldownHours: Math.max(1, Number(securityConfig.dailyCooldownHours) || 20),
+        hourlyRewardLimit: Math.max(1, Number(securityConfig.hourlyRewardLimit) || 8),
+        dailyRewardLimit: Math.max(1, Number(securityConfig.dailyRewardLimit) || 25),
+        burstCooldownSeconds: Math.max(0, Number(securityConfig.burstCooldownSeconds) || 0),
+        cpxAppId: securityConfig.cpxAppId.trim(),
+        cpxSecureHash: securityConfig.cpxSecureHash.trim(),
+      };
+      const res = await fetch('/api/security/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSecurityConfig((prev) => ({
+          ...prev,
+          blockVpnProxy: Boolean(data.blockVpnProxy ?? prev.blockVpnProxy),
+          blockRootedEmulator: Boolean(data.blockRootedEmulator ?? prev.blockRootedEmulator),
+          dailyCooldownHours: Number(data.dailyCooldownHours ?? prev.dailyCooldownHours),
+          hourlyRewardLimit: Number(data.hourlyRewardLimit ?? prev.hourlyRewardLimit),
+          dailyRewardLimit: Number(data.dailyRewardLimit ?? prev.dailyRewardLimit),
+          burstCooldownSeconds: Number(data.burstCooldownSeconds ?? prev.burstCooldownSeconds),
+          cpxAppId: String(data.cpxAppId ?? prev.cpxAppId),
+          cpxSecureHash: String(data.cpxSecureHashMasked ?? prev.cpxSecureHash),
+          cpxSecureHashMasked: String(data.cpxSecureHashMasked ?? prev.cpxSecureHashMasked),
+          hasSecureHash: Boolean(data.hasSecureHash ?? prev.hasSecureHash),
+          postbackTemplateUrl: String(data.postbackTemplateUrl ?? prev.postbackTemplateUrl),
+        }));
+        setSecuritySaveMsg('Security & S2S configuration saved!');
+      } else {
+        setSecuritySaveMsg(data?.error || 'Failed to save security config');
+      }
+    } catch (err: any) {
+      setSecuritySaveMsg(err?.message || 'Failed to save security config');
+    } finally {
+      setIsSecuritySaving(false);
+      setTimeout(() => setSecuritySaveMsg(''), 4000);
+    }
+  }
+
+  const trimmedHashInput = securityConfig.cpxSecureHash.trim();
+  const displayHashSegment =
+    trimmedHashInput && !trimmedHashInput.includes('••••') ? trimmedHashInput : '{secure_hash}';
+  const liveCpxPostbackUrl = `${originBase}/api/postback/cpx?app_id=${
+    securityConfig.cpxAppId.trim() || '{app_id}'
+  }&ext_user_id={user_id}&trans_id={trans_id}&amount_local={amount_local}&amount_usd={amount_usd}&status={status}&hash=${displayHashSegment}`;
+
+  function handleCopyPostbackUrl() {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(liveCpxPostbackUrl);
+      setCopiedPostback(true);
+      setTimeout(() => setCopiedPostback(false), 2000);
+    }
   }
 
   return (
@@ -423,6 +533,201 @@ export default function SettingsPage() {
             {testUploadResult}
           </div>
         )}
+      </div>
+
+      {/* SECTION: Security, Anti-Fraud & S2S Postback (A–Z) */}
+      <div className="rounded-2xl glass-panel p-6 border border-[#1C3830] space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <ShieldAlert className="w-5 h-5 text-rose-400" />
+              <span>Security, Anti-Fraud &amp; S2S Postback (A–Z)</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Enforce VPN/Proxy/Tor &amp; Rooted/Emulator protection, server-side reward rate limits, and CPX Research S2S postback signing.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSaveSecurityConfig}
+            disabled={isSecuritySaving}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/20 transition-all disabled:opacity-50"
+          >
+            {isSecuritySaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>{isSecuritySaving ? 'Saving...' : 'Save Security & S2S Config'}</span>
+          </button>
+        </div>
+
+        {securitySaveMsg && (
+          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+            <span>{securitySaveMsg}</span>
+          </div>
+        )}
+
+        {/* Anti-Fraud Switches */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="p-4 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+                <Shield className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-white">Block VPN / Proxy / Tor IPs</p>
+                <span className="text-[10px] text-slate-400">Reject earnings &amp; flag payouts from anonymized IPs</span>
+              </div>
+            </div>
+            <Switch
+              checked={securityConfig.blockVpnProxy}
+              onChange={(checked) => setSecurityConfig({ ...securityConfig, blockVpnProxy: checked })}
+            />
+          </div>
+
+          <div className="p-4 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-white">Block Rooted Devices &amp; Emulators</p>
+                <span className="text-[10px] text-slate-400">Block modified OS, Magisk root &amp; Android emulators</span>
+              </div>
+            </div>
+            <Switch
+              checked={securityConfig.blockRootedEmulator}
+              onChange={(checked) => setSecurityConfig({ ...securityConfig, blockRootedEmulator: checked })}
+            />
+          </div>
+        </div>
+
+        {/* Reward Rate Limits & Cooldowns */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              Daily Check-in Cooldown (hrs)
+            </label>
+            <input
+              type="number"
+              min={1}
+              value={securityConfig.dailyCooldownHours}
+              onChange={(e) =>
+                setSecurityConfig({
+                  ...securityConfig,
+                  dailyCooldownHours: parseInt(e.target.value, 10) || 0,
+                })
+              }
+              className="w-full px-3 py-2 rounded-lg bg-black/50 border border-[#1C3830] text-white font-mono font-bold text-sm focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              Max Rewards / Hour
+            </label>
+            <input
+              type="number"
+              min={1}
+              value={securityConfig.hourlyRewardLimit}
+              onChange={(e) =>
+                setSecurityConfig({
+                  ...securityConfig,
+                  hourlyRewardLimit: parseInt(e.target.value, 10) || 0,
+                })
+              }
+              className="w-full px-3 py-2 rounded-lg bg-black/50 border border-[#1C3830] text-white font-mono font-bold text-sm focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              Max Rewards / Day
+            </label>
+            <input
+              type="number"
+              min={1}
+              value={securityConfig.dailyRewardLimit}
+              onChange={(e) =>
+                setSecurityConfig({
+                  ...securityConfig,
+                  dailyRewardLimit: parseInt(e.target.value, 10) || 0,
+                })
+              }
+              className="w-full px-3 py-2 rounded-lg bg-black/50 border border-[#1C3830] text-white font-mono font-bold text-sm focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              Burst Cooldown (sec)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={securityConfig.burstCooldownSeconds}
+              onChange={(e) =>
+                setSecurityConfig({
+                  ...securityConfig,
+                  burstCooldownSeconds: parseInt(e.target.value, 10) || 0,
+                })
+              }
+              className="w-full px-3 py-2 rounded-lg bg-black/50 border border-[#1C3830] text-white font-mono font-bold text-sm focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
+
+        {/* CPX S2S Postback Credentials & Live URL */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1">CPX App ID</label>
+            <input
+              type="text"
+              value={securityConfig.cpxAppId}
+              onChange={(e) => setSecurityConfig({ ...securityConfig, cpxAppId: e.target.value })}
+              placeholder="e.g. 24819"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-[#1C3830] text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-300 mb-1">
+              S2S Secure Hash / Secret Token
+            </label>
+            <input
+              type="text"
+              value={securityConfig.cpxSecureHash}
+              onChange={(e) => setSecurityConfig({ ...securityConfig, cpxSecureHash: e.target.value })}
+              placeholder="Paste CPX S2S Secret Hash"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-[#1C3830] text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-black/30 border border-[#1C3830] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+              <Link2 className="w-4 h-4" />
+              <span>Live CPX S2S Postback URL</span>
+            </label>
+            <button
+              type="button"
+              onClick={handleCopyPostbackUrl}
+              className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+            >
+              {copiedPostback ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedPostback ? 'Copied!' : 'Copy Postback URL'}</span>
+            </button>
+          </div>
+          <input
+            type="text"
+            readOnly
+            value={liveCpxPostbackUrl}
+            onClick={(e) => (e.target as HTMLInputElement).select()}
+            className="w-full px-3 py-2 rounded-lg bg-black/50 border border-white/10 text-xs text-slate-300 font-mono focus:outline-none"
+          />
+          <p className="text-[10px] text-slate-400">
+            Configure this exact endpoint in your CPX Research / Offerwall Dashboard for server-to-server MD5/HMAC verified coin &amp; diamond payouts.
+          </p>
+        </div>
       </div>
 
       {/* SECTION 1: Login Systems & Authentication Configuration */}

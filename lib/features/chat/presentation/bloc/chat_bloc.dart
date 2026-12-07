@@ -33,6 +33,11 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     'report_action',
     'gem_adjust',
     'account_verification',
+    'ip_security_log',
+    'security_flag',
+    'reward_rate_log',
+    's2s_postback_tx',
+    'security_config',
   };
 
   RealtimeChannel? _dmChannel;

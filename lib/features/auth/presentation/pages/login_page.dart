@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/services/meta_tracking_service.dart';
+import '../../../../core/services/security_guard_service.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/wallet_transaction_service.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
@@ -502,6 +503,29 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     required String authMethod,
   }) async {
     try {
+      // Security precheck: Disposable email, Emulator/Root, IP/VPN/Proxy
+      if (userId != 'developer_demo_user') {
+        final secCheck = await SecurityGuardService.precheckAction(
+          action: 'register',
+          userId: userId,
+          email: email,
+        );
+        if (!secCheck.allowed) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  '⛔ ${secCheck.reason ?? 'Registration blocked by security policy.'}',
+                ),
+                backgroundColor: Colors.redAccent,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+          }
+          return false;
+        }
+      }
+
       // Enforce strictly 1 account per device (blocks switching to or creating a different account)
       final blockReason = await AuthSessionManager.checkDeviceRegistrationAllowed(
         candidateUserId: userId,
@@ -1048,6 +1072,11 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
       setState(() => _errorMsg = 'Please enter a valid email address');
       return;
     }
+    if (SecurityGuardService.isDisposableEmail(email)) {
+      setState(() => _errorMsg =
+          'Temporary or disposable email addresses are not allowed. Please use a permanent email.');
+      return;
+    }
 
     setState(() {
       _isBusy = true;
@@ -1117,6 +1146,11 @@ class _EmailAuthModalState extends State<_EmailAuthModal> {
 
     if (email.isEmpty || !email.contains('@')) {
       setState(() => _errorMsg = 'Please enter a valid email address');
+      return;
+    }
+    if (SecurityGuardService.isDisposableEmail(email)) {
+      setState(() => _errorMsg =
+          'Temporary or disposable email addresses are not allowed. Please use a permanent email.');
       return;
     }
     if (password.length < 6) {
