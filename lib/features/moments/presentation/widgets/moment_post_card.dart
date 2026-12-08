@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/config/auth_session_manager.dart';
@@ -12,6 +11,7 @@ import '../bloc/moments_state.dart';
 import '../pages/social_profile_page.dart';
 import 'moment_comments_sheet.dart';
 import 'moment_media_image.dart';
+import 'moment_share_sheet.dart';
 
 /// Reusable interactive community post card shared between the Moments feed
 /// and Social Profile tabs.
@@ -31,164 +31,6 @@ class MomentPostCard extends StatelessWidget {
             userId: post.authorId.isEmpty ? null : post.authorId,
             fallbackPost: post,
           ),
-        ),
-      ),
-    );
-  }
-
-  void _openShareSheet(BuildContext context) {
-    final bloc = context.read<MomentsBloc>();
-    final noteController = TextEditingController();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) {
-        final bottomInset = MediaQuery.of(sheetCtx).viewInsets.bottom;
-        return BlocProvider.value(
-          value: bloc,
-          child: Container(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 18 + bottomInset),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Share ${post.authorName}\'s Post',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textDark,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteController,
-                  decoration: InputDecoration(
-                    hintText: 'Add a caption when reposting (optional)...',
-                    filled: true,
-                    fillColor: const Color(0xFFF3F7F4),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _shareOptionTile(
-                  icon: Icons.repeat_rounded,
-                  color: AppColors.primaryGreen,
-                  title: 'Repost to Community Feed',
-                  subtitle: 'Share this post with your followers & profile',
-                  onTap: () {
-                    bloc.add(
-                      SharePostEvent(
-                        postId: post.id,
-                        target: SharePostTarget.repostFeed,
-                        note: noteController.text,
-                      ),
-                    );
-                    Navigator.pop(sheetCtx);
-                  },
-                ),
-                const SizedBox(height: 8),
-                _shareOptionTile(
-                  icon: Icons.copy_rounded,
-                  color: Colors.blueGrey,
-                  title: 'Copy Post Link & Text',
-                  subtitle: 'Copy text to share anywhere outside the app',
-                  onTap: () {
-                    Clipboard.setData(
-                      ClipboardData(
-                          text: '${post.authorName}: ${post.content}'),
-                    );
-                    bloc.add(
-                      SharePostEvent(
-                        postId: post.id,
-                        target: SharePostTarget.copyLink,
-                      ),
-                    );
-                    Navigator.pop(sheetCtx);
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _shareOptionTile({
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF7FAF8),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.grey.shade200),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded,
-                color: AppColors.textMuted),
-          ],
         ),
       ),
     );
@@ -399,7 +241,7 @@ class MomentPostCard extends StatelessWidget {
                       if (val == 'profile') {
                         _openAuthorProfile(context);
                       } else if (val == 'share') {
-                        _openShareSheet(context);
+                        MomentShareSheet.show(context, post);
                       } else if (val == 'delete') {
                         context
                             .read<MomentsBloc>()
@@ -519,7 +361,7 @@ class MomentPostCard extends StatelessWidget {
                     icon: Icons.share_outlined,
                     color: AppColors.textMuted,
                     label: post.sharesCount > 0 ? '${post.sharesCount}' : 'Share',
-                    onTap: () => _openShareSheet(context),
+                    onTap: () => MomentShareSheet.show(context, post),
                   ),
                   const Spacer(),
                   if (post.category != 'Moments')

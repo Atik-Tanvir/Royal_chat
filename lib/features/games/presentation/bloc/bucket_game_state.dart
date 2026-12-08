@@ -47,7 +47,7 @@ class BucketGameState extends Equatable {
     this.groupBetsByItem = const {},
     this.recentGroupActivity = const [],
     this.winnerHistory = const [],
-    this.totalPoolCount = 131251,
+    this.totalPoolCount = 0,
     this.betInputAmount = 100,
     this.syncedUserCoinBalance = 0,
     this.guestFallbackBalance = 50000,

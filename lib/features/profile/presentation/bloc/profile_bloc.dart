@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/config/api_config.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/constants/currency_constants.dart';
@@ -70,26 +73,41 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       if (profileRes == null) {
         final bonusClaimed = await AuthSessionManager.claimOneTimeSignupBonus(currentUserId);
         final double welcomeCoins = bonusClaimed ? 2000.0 : 0.0;
+        final initialCountry = AuthSessionManager.normalizeCountryName(
+          AuthSessionManager.currentUserCountry,
+        );
+        final seedCountry =
+            (initialCountry.isNotEmpty && initialCountry != 'Global')
+                ? initialCountry
+                : 'Bangladesh';
+        final seedFlag = (AuthSessionManager.currentUserCountryFlag ?? '').trim().isNotEmpty &&
+                AuthSessionManager.currentUserCountryFlag != '🌍'
+            ? AuthSessionManager.currentUserCountryFlag!
+            : _flagForCountry(seedCountry);
 
-        await SupabaseConfig.client.from('profiles').insert({
-          'id': currentUserId,
-          'nickname': defaultName,
-          'avatar_url': defaultAvatar,
-          'country': AuthSessionManager.currentUserCountry ?? 'Bangladesh',
-          'country_flag': AuthSessionManager.currentUserCountryFlag ?? '🇧🇩',
-          'gender': AuthSessionManager.currentUserGender ?? '♂ 20',
-          'age': AuthSessionManager.currentUserAge ?? 20,
-          'bio': AuthSessionManager.currentUserBio ?? '',
-          'level': 1,
-          'is_vip': false,
-          'coin_balance': welcomeCoins,
-          'gem_balance': 0,
-          'friends_count': 0,
-          'following_count': 0,
-          'fans_count': 0,
-          'visitors_count': 0,
-          'is_online': true,
-        });
+        try {
+          await SupabaseConfig.client.from('profiles').insert({
+            'id': currentUserId,
+            'nickname': defaultName,
+            'avatar_url': defaultAvatar,
+            'country': seedCountry,
+            'country_flag': seedFlag,
+            'gender': AuthSessionManager.currentUserGender ?? '♂ 20',
+            'age': AuthSessionManager.currentUserAge ?? 20,
+            'bio': AuthSessionManager.currentUserBio ?? '',
+            'level': 1,
+            'is_vip': false,
+            'coin_balance': welcomeCoins,
+            'gem_balance': 0,
+            'friends_count': 0,
+            'following_count': 0,
+            'fans_count': 0,
+            'visitors_count': 0,
+            'is_online': true,
+          });
+        } catch (e) {
+          debugPrint('[ProfileBloc] Insert profile note: $e');
+        }
 
         await AuthSessionManager.markDeviceRegistered(
           userId: currentUserId,
@@ -104,39 +122,126 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
             .maybeSingle();
       }
 
-      UserProfile currentProfile = state.profile;
-      if (profileRes != null) {
-        final country = profileRes['country'] as String? ?? AuthSessionManager.currentUserCountry ?? 'Bangladesh';
-        final countryFlag = profileRes['country_flag'] as String? ?? _flagForCountry(country);
-        final bio = profileRes['bio'] as String? ?? AuthSessionManager.currentUserBio ?? '';
-        String language = AuthSessionManager.currentUserLanguage ?? 'English';
-        try {
-          final langRes = await SupabaseConfig.client
-              .from('system_messages')
-              .select('content')
-              .eq('type', 'user_language')
-              .eq('title', currentUserId)
-              .order('created_at', ascending: false)
-              .limit(1)
-              .maybeSingle();
-          final remoteLang = langRes?['content']?.toString().trim();
-          if (remoteLang != null && remoteLang.isNotEmpty) {
-            language = remoteLang;
-            if (AuthSessionManager.currentUserLanguage != language) {
-              await AuthSessionManager.saveProfileDetails(language: language);
-            }
-          }
-        } catch (e) {
-          debugPrint('[ProfileBloc] Fetch user_language note: $e');
-        }
+      String directRemoteLang = '';
+      try {
+        final langRes = await SupabaseConfig.client
+            .from('system_messages')
+            .select('content')
+            .eq('type', 'user_language')
+            .eq('title', currentUserId)
+            .order('created_at', ascending: false)
+            .limit(1)
+            .maybeSingle();
+        directRemoteLang = langRes?['content']?.toString().trim() ?? '';
+      } catch (e) {
+        debugPrint('[ProfileBloc] Fetch user_language note: $e');
+      }
 
+      final directRemoteCountry = AuthSessionManager.normalizeCountryName(
+        profileRes?['country'] as String?,
+      );
+
+      Map<String, dynamic>? syncFallback;
+      if (directRemoteLang.isEmpty ||
+          directRemoteCountry.isEmpty ||
+          directRemoteCountry == 'Global') {
+        syncFallback = await _fetchProfileSyncFallback(currentUserId);
+      }
+
+      final localCountryRaw = AuthSessionManager.normalizeCountryName(
+        AuthSessionManager.currentUserCountry,
+      );
+      final localCountry =
+          (localCountryRaw.isNotEmpty && localCountryRaw != 'Global')
+              ? localCountryRaw
+              : '';
+      final syncCountry = AuthSessionManager.normalizeCountryName(
+        syncFallback?['country']?.toString(),
+      );
+      final remoteCountry = directRemoteCountry.isNotEmpty && directRemoteCountry != 'Global'
+          ? directRemoteCountry
+          : (syncCountry.isNotEmpty && syncCountry != 'Global' ? syncCountry : '');
+
+      String resolvedCountry;
+      if (AuthSessionManager.hasRecentlySavedCountry && localCountry.isNotEmpty) {
+        resolvedCountry = localCountry;
+      } else if (remoteCountry.isNotEmpty) {
+        if (AuthSessionManager.hasSavedCountry &&
+            localCountry.isNotEmpty &&
+            remoteCountry == 'Bangladesh' &&
+            localCountry != 'Bangladesh') {
+          resolvedCountry = localCountry;
+        } else {
+          resolvedCountry = remoteCountry;
+        }
+      } else {
+        resolvedCountry = localCountry.isNotEmpty ? localCountry : 'Bangladesh';
+      }
+
+      final remoteFlagRaw = (profileRes?['country_flag'] as String?)?.trim() ??
+          (syncFallback?['countryFlag']?.toString().trim() ?? '');
+      final localFlag = (AuthSessionManager.currentUserCountryFlag ?? '').trim();
+      final resolvedFlag = (resolvedCountry == localCountry &&
+              AuthSessionManager.hasSavedCountry &&
+              localFlag.isNotEmpty &&
+              localFlag != '🌍')
+          ? localFlag
+          : (remoteFlagRaw.isNotEmpty && remoteFlagRaw != '🌍'
+              ? remoteFlagRaw
+              : _flagForCountry(resolvedCountry));
+
+      if (!AuthSessionManager.hasRecentlySavedCountry &&
+          remoteCountry.isNotEmpty &&
+          resolvedCountry == remoteCountry &&
+          localCountry != remoteCountry) {
+        await AuthSessionManager.saveProfileDetails(
+          country: resolvedCountry,
+          countryFlag: resolvedFlag,
+          fromRemoteSync: true,
+        );
+      }
+
+      final localLang = (AuthSessionManager.currentUserLanguage ?? '').trim();
+      final syncLang = syncFallback?['language']?.toString().trim() ?? '';
+      final remoteLang =
+          directRemoteLang.isNotEmpty ? directRemoteLang : syncLang;
+
+      String resolvedLanguage;
+      if (AuthSessionManager.hasRecentlySavedLanguage && localLang.isNotEmpty) {
+        resolvedLanguage = localLang;
+      } else if (remoteLang.isNotEmpty) {
+        if (AuthSessionManager.hasSavedLanguage &&
+            localLang.isNotEmpty &&
+            remoteLang == 'English' &&
+            localLang != 'English') {
+          resolvedLanguage = localLang;
+        } else {
+          resolvedLanguage = remoteLang;
+        }
+      } else {
+        resolvedLanguage = localLang.isNotEmpty ? localLang : 'English';
+      }
+
+      if (!AuthSessionManager.hasRecentlySavedLanguage &&
+          remoteLang.isNotEmpty &&
+          resolvedLanguage == remoteLang &&
+          localLang != remoteLang) {
+        await AuthSessionManager.saveProfileDetails(
+          language: resolvedLanguage,
+          fromRemoteSync: true,
+        );
+      }
+
+      final UserProfile currentProfile;
+      if (profileRes != null) {
+        final bio = profileRes['bio'] as String? ?? AuthSessionManager.currentUserBio ?? '';
         currentProfile = UserProfile(
           userId: profileRes['id'] as String? ?? currentUserId,
           nickname: profileRes['nickname'] as String? ?? defaultName,
           avatarUrl: profileRes['avatar_url'] as String? ?? defaultAvatar,
-          country: country,
-          countryFlag: countryFlag,
-          language: language,
+          country: resolvedCountry,
+          countryFlag: resolvedFlag,
+          language: resolvedLanguage,
           bio: bio,
           gender: profileRes['gender'] as String? ?? AuthSessionManager.currentUserGender ?? '♂ 20',
           age: (profileRes['age'] as num?)?.toInt() ?? AuthSessionManager.currentUserAge ?? 20,
@@ -148,6 +253,26 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           visitorsCount: (profileRes['visitors_count'] as num?)?.toInt() ?? 0,
           gemBalance: (profileRes['gem_balance'] as num?)?.toDouble() ?? 0.0,
           coinBalance: (profileRes['coin_balance'] as num?)?.toDouble() ?? 0.0,
+        );
+      } else {
+        currentProfile = UserProfile(
+          userId: currentUserId,
+          nickname: state.profile.nickname.isNotEmpty ? state.profile.nickname : defaultName,
+          avatarUrl: state.profile.avatarUrl.isNotEmpty ? state.profile.avatarUrl : defaultAvatar,
+          country: resolvedCountry,
+          countryFlag: resolvedFlag,
+          language: resolvedLanguage,
+          bio: AuthSessionManager.currentUserBio ?? state.profile.bio,
+          gender: AuthSessionManager.currentUserGender ?? state.profile.gender,
+          age: AuthSessionManager.currentUserAge ?? state.profile.age,
+          level: state.profile.level,
+          isVip: state.profile.isVip,
+          friendsCount: state.profile.friendsCount,
+          followingCount: state.profile.followingCount,
+          fansCount: state.profile.fansCount,
+          visitorsCount: state.profile.visitorsCount,
+          gemBalance: state.profile.gemBalance,
+          coinBalance: state.profile.coinBalance,
         );
       }
 
@@ -499,9 +624,22 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     UpdateProfileDetailsEvent event,
     Emitter<ProfileState> emit,
   ) async {
-    final newCountry = event.country ?? state.profile.country;
-    final newFlag = event.countryFlag ?? (event.country != null ? _flagForCountry(newCountry) : state.profile.countryFlag);
-    final newLanguage = event.language ?? state.profile.language;
+    final uid = state.profile.userId.isNotEmpty
+        ? state.profile.userId
+        : (AuthSessionManager.currentUserId ?? '');
+    final rawCountry = event.country ?? state.profile.country;
+    final normalizedCountry = AuthSessionManager.normalizeCountryName(rawCountry);
+    final newCountry = normalizedCountry.isNotEmpty ? normalizedCountry : 'Bangladesh';
+    final eventFlag = event.countryFlag?.trim() ?? '';
+    final newFlag = eventFlag.isNotEmpty
+        ? eventFlag
+        : (event.country != null
+            ? _flagForCountry(newCountry)
+            : (state.profile.countryFlag.isNotEmpty
+                ? state.profile.countryFlag
+                : _flagForCountry(newCountry)));
+    final eventLang = event.language?.trim() ?? '';
+    final newLanguage = eventLang.isNotEmpty ? eventLang : state.profile.language;
     final newBio = event.bio ?? state.profile.bio;
     final newNickname = event.nickname ?? state.profile.nickname;
     final newAvatar = event.avatarUrl ?? state.profile.avatarUrl;
@@ -509,7 +647,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     final newAge = event.age ?? state.profile.age;
 
     final updatedProfile = UserProfile(
-      userId: state.profile.userId,
+      userId: uid,
       nickname: newNickname,
       avatarUrl: newAvatar,
       country: newCountry,
@@ -528,9 +666,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       coinBalance: state.profile.coinBalance,
     );
 
-    emit(state.copyWith(profile: updatedProfile));
-
-    // Save locally to session
+    // Immediately persist locally and emit updated state BEFORE awaiting remote sync
     await AuthSessionManager.saveProfileDetails(
       name: newNickname,
       avatarUrl: newAvatar,
@@ -541,43 +677,127 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       gender: newGender,
       age: newAge,
     );
+    emit(state.copyWith(profile: updatedProfile));
 
-    // Save to remote Supabase
     try {
-      final updates = <String, dynamic>{};
-      if (event.nickname != null) updates['nickname'] = event.nickname;
-      if (event.avatarUrl != null) updates['avatar_url'] = event.avatarUrl;
-      if (event.country != null) updates['country'] = event.country;
-      if (newFlag.isNotEmpty) updates['country_flag'] = newFlag;
-      if (event.gender != null) updates['gender'] = event.gender;
-      if (event.age != null) updates['age'] = event.age;
-      if (event.bio != null) updates['bio'] = event.bio;
-
-      if (updates.isNotEmpty) {
-        await SupabaseConfig.client
-            .from('profiles')
-            .update(updates)
-            .eq('id', state.profile.userId);
-      }
-    } catch (e) {
-      debugPrint('[ProfileBloc] Supabase update profile error: $e');
-    }
-
-    if (event.language != null && event.language!.isNotEmpty) {
-      final uid = state.profile.userId.isNotEmpty
-          ? state.profile.userId
-          : (AuthSessionManager.currentUserId ?? '');
       if (uid.isNotEmpty) {
+        // 1. Direct Supabase profiles update
         try {
-          await SupabaseConfig.client.from('system_messages').insert({
-            'type': 'user_language',
-            'title': uid,
-            'content': newLanguage,
-            'is_read': true,
-          });
+          final updates = <String, dynamic>{};
+          if (event.nickname != null) updates['nickname'] = event.nickname;
+          if (event.avatarUrl != null) updates['avatar_url'] = event.avatarUrl;
+          if (event.country != null) updates['country'] = newCountry;
+          if (newFlag.isNotEmpty) updates['country_flag'] = newFlag;
+          if (event.gender != null) updates['gender'] = event.gender;
+          if (event.age != null) updates['age'] = event.age;
+          if (event.bio != null) updates['bio'] = event.bio;
+
+          if (updates.isNotEmpty) {
+            await SupabaseConfig.client
+                .from('profiles')
+                .update(updates)
+                .eq('id', uid);
+          }
         } catch (e) {
-          debugPrint('[ProfileBloc] Supabase save user_language error: $e');
+          debugPrint('[ProfileBloc] Supabase update profile error: $e');
         }
+
+        // 2. Direct Supabase user_language save
+        if (event.language != null && event.language!.trim().isNotEmpty) {
+          try {
+            await SupabaseConfig.client.from('system_messages').insert({
+              'type': 'user_language',
+              'title': uid,
+              'content': newLanguage,
+              'is_read': true,
+            });
+          } catch (e) {
+            debugPrint('[ProfileBloc] Supabase save user_language error: $e');
+          }
+        }
+
+        // 3. Admin API /api/profile/sync POST fallback/guarantee (bypasses anon RLS)
+        await _postProfileSync(
+          userId: uid,
+          nickname: event.nickname,
+          country: event.country != null ? newCountry : null,
+          countryFlag: (event.country != null || event.countryFlag != null) ? newFlag : null,
+          language: event.language != null && event.language!.trim().isNotEmpty
+              ? newLanguage
+              : null,
+          bio: event.bio,
+          avatarUrl: event.avatarUrl,
+          gender: event.gender,
+          age: event.age,
+        );
+      }
+    } finally {
+      if (event.completer != null && !event.completer!.isCompleted) {
+        event.completer!.complete();
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>?> _fetchProfileSyncFallback(String userId) async {
+    final endpoints = ApiConfig.resolveApiEndpoints(
+      '/api/profile/sync',
+      query: 'userId=${Uri.encodeQueryComponent(userId)}',
+    );
+    for (final uri in endpoints) {
+      try {
+        final resp = await http
+            .get(uri)
+            .timeout(const Duration(seconds: 4));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final decoded = jsonDecode(resp.body);
+          if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
+            return decoded;
+          }
+        }
+      } catch (e) {
+        debugPrint('[ProfileBloc] GET /api/profile/sync note ($uri): $e');
+      }
+    }
+    return null;
+  }
+
+  Future<void> _postProfileSync({
+    required String userId,
+    String? nickname,
+    String? country,
+    String? countryFlag,
+    String? language,
+    String? bio,
+    String? avatarUrl,
+    String? gender,
+    int? age,
+  }) async {
+    final payload = <String, dynamic>{'userId': userId};
+    if (nickname != null) payload['nickname'] = nickname;
+    if (country != null) payload['country'] = country;
+    if (countryFlag != null) payload['countryFlag'] = countryFlag;
+    if (language != null) payload['language'] = language;
+    if (bio != null) payload['bio'] = bio;
+    if (avatarUrl != null) payload['avatarUrl'] = avatarUrl;
+    if (gender != null) payload['gender'] = gender;
+    if (age != null) payload['age'] = age;
+
+    final body = jsonEncode(payload);
+    final endpoints = ApiConfig.resolveApiEndpoints('/api/profile/sync');
+    for (final uri in endpoints) {
+      try {
+        final resp = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: body,
+            )
+            .timeout(const Duration(seconds: 4));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          return;
+        }
+      } catch (e) {
+        debugPrint('[ProfileBloc] POST /api/profile/sync note ($uri): $e');
       }
     }
   }
@@ -693,8 +913,15 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     final activeId = AuthSessionManager.currentUserId ?? '';
     final activeName = AuthSessionManager.currentUserName;
     final activeAvatar = AuthSessionManager.currentUserAvatar ?? '';
-    final country = AuthSessionManager.currentUserCountry ?? 'Bangladesh';
-    final flag = AuthSessionManager.currentUserCountryFlag ?? _flagForCountry(country);
+    final rawCountry = AuthSessionManager.normalizeCountryName(
+      AuthSessionManager.currentUserCountry,
+    );
+    final country =
+        (rawCountry.isNotEmpty && rawCountry != 'Global') ? rawCountry : 'Bangladesh';
+    final storedFlag = (AuthSessionManager.currentUserCountryFlag ?? '').trim();
+    final flag = (storedFlag.isNotEmpty && storedFlag != '🌍')
+        ? storedFlag
+        : _flagForCountry(country);
     final lang = AuthSessionManager.currentUserLanguage ?? 'English';
     final bio = AuthSessionManager.currentUserBio ?? '';
     final gender = AuthSessionManager.currentUserGender ?? '♂ 20';
@@ -725,52 +952,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
   }
 
   static String _flagForCountry(String country) {
-    switch (country.toLowerCase().trim()) {
-      case 'bangladesh':
-        return '🇧🇩';
-      case 'india':
-        return '🇮🇳';
-      case 'pakistan':
-        return '🇵🇰';
-      case 'saudi arabia':
-        return '🇸🇦';
-      case 'united arab emirates':
-      case 'uae':
-        return '🇦🇪';
-      case 'united states':
-      case 'usa':
-        return '🇺🇸';
-      case 'united kingdom':
-      case 'uk':
-        return '🇬🇧';
-      case 'canada':
-        return '🇨🇦';
-      case 'malaysia':
-        return '🇲🇾';
-      case 'indonesia':
-        return '🇮🇩';
-      case 'nepal':
-        return '🇳🇵';
-      case 'qatar':
-        return '🇶🇦';
-      case 'kuwait':
-        return '🇰🇼';
-      case 'oman':
-        return '🇴🇲';
-      case 'turkey':
-        return '🇹🇷';
-      case 'germany':
-        return '🇩🇪';
-      case 'france':
-        return '🇫🇷';
-      case 'italy':
-        return '🇮🇹';
-      case 'japan':
-        return '🇯🇵';
-      case 'brazil':
-        return '🇧🇷';
-      default:
-        return '🌐';
-    }
+    final flag = AuthSessionManager.flagForCountryName(country);
+    return flag == '🌍' ? '🌐' : flag;
   }
 }

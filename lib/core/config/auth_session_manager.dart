@@ -48,6 +48,10 @@ class AuthSessionManager {
   static bool _cachedAccountVerified = false;
   static String _cachedVerifiedMethod = '';
   static String _cachedVerifiedContact = '';
+  static bool _hasSavedCountry = false;
+  static bool _hasSavedLanguage = false;
+  static int _lastLocalCountrySaveMs = 0;
+  static int _lastLocalLanguageSaveMs = 0;
 
   /// Initializes local session storage from SharedPreferences
   static Future<void> init() async {
@@ -57,10 +61,32 @@ class AuthSessionManager {
       _cachedUserName = prefs.getString(_keyUserName);
       _cachedUserEmail = prefs.getString(_keyUserEmail);
       _cachedUserAvatar = prefs.getString(_keyUserAvatar);
-      _cachedUserLanguage = prefs.getString(_keyUserLanguage) ?? 'English';
-      final fallbackRegion = _detectRegionFromLocaleAndTimezone();
-      _cachedUserCountry = prefs.getString(_keyUserCountry) ?? fallbackRegion['country'];
-      _cachedUserCountryFlag = prefs.getString(_keyUserCountryFlag) ?? fallbackRegion['flag'];
+
+      final savedLang = prefs.getString(_keyUserLanguage)?.trim();
+      if (savedLang != null && savedLang.isNotEmpty) {
+        _cachedUserLanguage = savedLang;
+        _hasSavedLanguage = true;
+      } else {
+        _cachedUserLanguage = 'English';
+        _hasSavedLanguage = false;
+      }
+
+      final savedCountryRaw = prefs.getString(_keyUserCountry)?.trim();
+      final savedCountry = normalizeCountryName(savedCountryRaw);
+      final savedFlag = prefs.getString(_keyUserCountryFlag)?.trim();
+      if (savedCountry.isNotEmpty) {
+        _cachedUserCountry = savedCountry;
+        _cachedUserCountryFlag = (savedFlag != null && savedFlag.isNotEmpty)
+            ? savedFlag
+            : flagForCountryName(savedCountry);
+        _hasSavedCountry = savedCountry != 'Global';
+      } else {
+        final fallbackRegion = _detectRegionFromLocaleAndTimezone();
+        _cachedUserCountry = fallbackRegion['country'];
+        _cachedUserCountryFlag = fallbackRegion['flag'];
+        _hasSavedCountry = false;
+      }
+
       _cachedUserBio = prefs.getString(_keyUserBio) ?? '';
       _cachedProfileSetupCompleted = prefs.getBool(_keyProfileSetupCompleted) ?? false;
       _cachedUserGender = prefs.getString(_keyUserGender) ?? '♂ 20';
@@ -73,8 +99,9 @@ class AuthSessionManager {
 
       // Ensure device ID is initialized immediately
       await getOrCreateDeviceId();
-      if (_cachedUserId != null && _cachedUserId!.isNotEmpty) {
-        await restoreVerificationStatus(_cachedUserId!);
+      final activeUid = currentUserId;
+      if (activeUid != null && activeUid.isNotEmpty) {
+        await restoreVerificationStatus(activeUid);
       }
     } catch (e) {
       debugPrint('[AuthSessionManager] Init error: $e');
@@ -269,6 +296,58 @@ class AuthSessionManager {
   static String? get currentUserLanguage => _cachedUserLanguage ?? 'English';
   static String? get currentUserCountry => _cachedUserCountry ?? 'Global';
   static String? get currentUserCountryFlag => _cachedUserCountryFlag ?? '🌍';
+  static bool get hasSavedCountry => _hasSavedCountry;
+  static bool get hasSavedLanguage => _hasSavedLanguage;
+  static bool get hasRecentlySavedCountry =>
+      _lastLocalCountrySaveMs > 0 &&
+      (DateTime.now().millisecondsSinceEpoch - _lastLocalCountrySaveMs) < 60000;
+  static bool get hasRecentlySavedLanguage =>
+      _lastLocalLanguageSaveMs > 0 &&
+      (DateTime.now().millisecondsSinceEpoch - _lastLocalLanguageSaveMs) < 60000;
+
+  /// Normalizes country aliases such as 'UAE' <-> 'United Arab Emirates'.
+  static String normalizeCountryName(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty) return '';
+    switch (trimmed.toLowerCase()) {
+      case 'uae':
+      case 'united arab emirates':
+        return 'United Arab Emirates';
+      case 'usa':
+      case 'united states':
+      case 'us':
+        return 'United States';
+      case 'uk':
+      case 'united kingdom':
+      case 'gb':
+        return 'United Kingdom';
+      default:
+        return trimmed;
+    }
+  }
+
+  /// Resolves a flag emoji from a country name, supporting aliases & all supported countries.
+  static String flagForCountryName(String? country) {
+    final normalized = normalizeCountryName(country);
+    if (normalized.isEmpty) return '🌍';
+    for (final entry in _countryNamesByCode.entries) {
+      if (entry.value.toLowerCase() == normalized.toLowerCase()) {
+        return flagEmojiFromCode(entry.key);
+      }
+    }
+    switch (normalized.toLowerCase()) {
+      case 'qatar':
+        return '🇶🇦';
+      case 'kuwait':
+        return '🇰🇼';
+      case 'oman':
+        return '🇴🇲';
+      case 'global':
+        return '🌍';
+      default:
+        return '🌍';
+    }
+  }
 
   /// Converts an ISO 3166-1 alpha-2 country code (e.g. "US", "BD", "IN")
   /// into its regional indicator flag emoji.
@@ -289,7 +368,7 @@ class AuthSessionManager {
     'IN': 'India',
     'PK': 'Pakistan',
     'BD': 'Bangladesh',
-    'AE': 'UAE',
+    'AE': 'United Arab Emirates',
     'SA': 'Saudi Arabia',
     'MY': 'Malaysia',
     'ID': 'Indonesia',
@@ -329,7 +408,7 @@ class AuthSessionManager {
         case 300:
           return {'country': 'Pakistan', 'flag': '🇵🇰'};
         case 240:
-          return {'country': 'UAE', 'flag': '🇦🇪'};
+          return {'country': 'United Arab Emirates', 'flag': '🇦🇪'};
         case 180:
           return {'country': 'Saudi Arabia', 'flag': '🇸🇦'};
         case 420:
@@ -353,6 +432,16 @@ class AuthSessionManager {
   /// Dynamically detects the user's current country & regional flag using
   /// IP geolocation (with device locale/timezone fallback) and saves it.
   static Future<Map<String, String>> detectAndSaveDeviceRegion() async {
+    if (_hasSavedCountry &&
+        _cachedUserCountry != null &&
+        _cachedUserCountry!.isNotEmpty &&
+        _cachedUserCountry != 'Global') {
+      return {
+        'country': _cachedUserCountry!,
+        'flag': _cachedUserCountryFlag ?? flagForCountryName(_cachedUserCountry),
+      };
+    }
+
     Map<String, String> resolved = _detectRegionFromLocaleAndTimezone();
     try {
       final resp = await http
@@ -361,7 +450,7 @@ class AuthSessionManager {
       if (resp.statusCode == 200) {
         final json = jsonDecode(resp.body) as Map<String, dynamic>;
         if (json['success'] != false) {
-          final country = json['country']?.toString().trim() ?? '';
+          final country = normalizeCountryName(json['country']?.toString());
           final code = json['country_code']?.toString().trim() ?? '';
           if (country.isNotEmpty) {
             resolved = {
@@ -548,12 +637,37 @@ class AuthSessionManager {
     String? gender,
     int? age,
     String? birthday,
+    bool fromRemoteSync = false,
   }) async {
+    final normalizedCountry =
+        country != null ? normalizeCountryName(country) : null;
+    final cleanFlag = countryFlag?.trim();
+    final effectiveFlag = (cleanFlag != null && cleanFlag.isNotEmpty)
+        ? cleanFlag
+        : (normalizedCountry != null && normalizedCountry.isNotEmpty
+            ? flagForCountryName(normalizedCountry)
+            : null);
+    final cleanLanguage = language?.trim();
+
     if (name != null) _cachedUserName = name;
     if (avatarUrl != null) _cachedUserAvatar = avatarUrl;
-    if (country != null) _cachedUserCountry = country;
-    if (countryFlag != null) _cachedUserCountryFlag = countryFlag;
-    if (language != null) _cachedUserLanguage = language;
+    if (normalizedCountry != null && normalizedCountry.isNotEmpty) {
+      _cachedUserCountry = normalizedCountry;
+      _hasSavedCountry = normalizedCountry != 'Global';
+      if (!fromRemoteSync) {
+        _lastLocalCountrySaveMs = DateTime.now().millisecondsSinceEpoch;
+      }
+    }
+    if (effectiveFlag != null && effectiveFlag.isNotEmpty) {
+      _cachedUserCountryFlag = effectiveFlag;
+    }
+    if (cleanLanguage != null && cleanLanguage.isNotEmpty) {
+      _cachedUserLanguage = cleanLanguage;
+      _hasSavedLanguage = true;
+      if (!fromRemoteSync) {
+        _lastLocalLanguageSaveMs = DateTime.now().millisecondsSinceEpoch;
+      }
+    }
     if (bio != null) _cachedUserBio = bio;
     if (gender != null) _cachedUserGender = gender;
     if (age != null) _cachedUserAge = age;
@@ -564,9 +678,15 @@ class AuthSessionManager {
       final prefs = await SharedPreferences.getInstance();
       if (name != null) await prefs.setString(_keyUserName, name);
       if (avatarUrl != null) await prefs.setString(_keyUserAvatar, avatarUrl);
-      if (country != null) await prefs.setString(_keyUserCountry, country);
-      if (countryFlag != null) await prefs.setString(_keyUserCountryFlag, countryFlag);
-      if (language != null) await prefs.setString(_keyUserLanguage, language);
+      if (normalizedCountry != null && normalizedCountry.isNotEmpty) {
+        await prefs.setString(_keyUserCountry, normalizedCountry);
+      }
+      if (effectiveFlag != null && effectiveFlag.isNotEmpty) {
+        await prefs.setString(_keyUserCountryFlag, effectiveFlag);
+      }
+      if (cleanLanguage != null && cleanLanguage.isNotEmpty) {
+        await prefs.setString(_keyUserLanguage, cleanLanguage);
+      }
       if (bio != null) await prefs.setString(_keyUserBio, bio);
       if (gender != null) await prefs.setString(_keyUserGender, gender);
       if (age != null) await prefs.setInt(_keyUserAge, age);
@@ -608,6 +728,18 @@ class AuthSessionManager {
     _cachedUserName = null;
     _cachedUserEmail = null;
     _cachedUserAvatar = null;
+    _cachedUserCountry = null;
+    _cachedUserCountryFlag = null;
+    _cachedUserLanguage = null;
+    _cachedUserBio = null;
+    _cachedUserGender = null;
+    _cachedUserAge = null;
+    _cachedUserBirthday = null;
+    _cachedProfileSetupCompleted = false;
+    _hasSavedCountry = false;
+    _hasSavedLanguage = false;
+    _lastLocalCountrySaveMs = 0;
+    _lastLocalLanguageSaveMs = 0;
     _cachedAccountVerified = false;
     _cachedVerifiedMethod = '';
     _cachedVerifiedContact = '';
@@ -618,6 +750,14 @@ class AuthSessionManager {
       await prefs.remove(_keyUserName);
       await prefs.remove(_keyUserEmail);
       await prefs.remove(_keyUserAvatar);
+      await prefs.remove(_keyUserCountry);
+      await prefs.remove(_keyUserCountryFlag);
+      await prefs.remove(_keyUserLanguage);
+      await prefs.remove(_keyUserBio);
+      await prefs.remove(_keyUserGender);
+      await prefs.remove(_keyUserAge);
+      await prefs.remove(_keyUserBirthday);
+      await prefs.remove(_keyProfileSetupCompleted);
       await prefs.remove(_keyAccountVerified);
       await prefs.remove(_keyVerifiedMethod);
       await prefs.remove(_keyVerifiedContact);

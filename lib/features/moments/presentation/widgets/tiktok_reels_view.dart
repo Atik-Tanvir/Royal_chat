@@ -1,7 +1,6 @@
 import 'dart:math';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/r2_config.dart';
 import '../../../../core/config/supabase_config.dart';
@@ -14,6 +13,7 @@ import '../../domain/entities/moment_post.dart';
 import '../bloc/moments_bloc.dart';
 import '../bloc/moments_event.dart';
 import 'moment_comments_sheet.dart';
+import 'moment_share_sheet.dart';
 
 /// Full-screen vertical swipeable TikTok-style Reels player
 class TikTokReelsView extends StatefulWidget {
@@ -482,23 +482,10 @@ class _TikTokReelsViewState extends State<TikTokReelsView>
                 // 5. Share Button
                 _buildActionButton(
                   icon: Icons.share_rounded,
-                  label: 'Share',
-                  onTap: () {
-                    Clipboard.setData(
-                      ClipboardData(
-                        text: 'Watch ${reel.authorName} on Royal Chat Live: "${reel.content}"',
-                      ),
-                    );
-                    context.read<MomentsBloc>().add(
-                          SharePostEvent(
-                            postId: reel.id,
-                            target: SharePostTarget.copyLink,
-                          ),
-                        );
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('🔗 Reel link copied to clipboard!')),
-                    );
-                  },
+                  label: reel.sharesCount > 0
+                      ? _formatCount(reel.sharesCount)
+                      : 'Share',
+                  onTap: () => MomentShareSheet.show(context, reel),
                 ),
                 const SizedBox(height: 20),
 

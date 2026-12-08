@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../../core/services/verification_gate.dart';
 import '../bloc/party_bloc.dart';
 import '../bloc/party_event.dart';
 import '../bloc/party_state.dart';
@@ -297,7 +298,13 @@ class _PartyCategoryRoomsPageState extends State<PartyCategoryRoomsPage> {
                                       : null);
                           return PartyRoomCard(
                             room: room,
-                            onTap: () {
+                            onTap: () async {
+                              final ok = await VerificationGate.ensureVerified(
+                                context,
+                                reason:
+                                    'Verify your Google, Email, or Phone account before joining or creating a live party room.',
+                              );
+                              if (!ok || !context.mounted) return;
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(

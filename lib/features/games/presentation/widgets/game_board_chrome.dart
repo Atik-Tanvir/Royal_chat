@@ -13,6 +13,7 @@ class GameHeaderBar extends StatelessWidget {
   final String? customTimerText;
   final bool? isUrgentOverride;
   final Color accentColor;
+  final int activePlayersCount;
 
   const GameHeaderBar({
     super.key,
@@ -24,6 +25,7 @@ class GameHeaderBar extends StatelessWidget {
     this.customTimerText,
     this.isUrgentOverride,
     this.accentColor = AppColors.goldCoin,
+    this.activePlayersCount = 1,
   });
 
   @override
@@ -31,6 +33,7 @@ class GameHeaderBar extends StatelessWidget {
     final isUrgent = isUrgentOverride ?? (timeLeft <= 5 && timeLeft > 0);
     final secStr = timeLeft.toString().padLeft(2, '0');
     final displayTimer = customTimerText ?? '00:$secStr';
+    final displayPlayers = activePlayersCount < 1 ? 1 : activePlayersCount;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -48,6 +51,8 @@ class GameHeaderBar extends StatelessWidget {
               children: [
                 Text(
                   title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: accentColor,
                     fontWeight: FontWeight.w900,
@@ -56,7 +61,28 @@ class GameHeaderBar extends StatelessWidget {
                 ),
                 Text(
                   subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white60, fontSize: 10),
+                ),
+                const SizedBox(height: 3),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: const Color(0xFF34D399).withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    '👥 $displayPlayers Playing',
+                    style: const TextStyle(
+                      color: Color(0xFF6EE7B7),
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
               ],
             ),

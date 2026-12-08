@@ -69,19 +69,77 @@ class _AccountVerificationSheetState extends State<AccountVerificationSheet> {
   }
 
   Future<void> _verifyWithGoogle() async {
-    if (kIsWeb) {
-      setState(() {
-        _errorMsg =
-            'Native Google verification runs on Android APK. On Web preview, please verify using the Email or Phone tab.';
-      });
-      return;
-    }
-
     setState(() {
       _isBusy = true;
       _errorMsg = null;
       _infoMsg = null;
     });
+
+    if (kIsWeb) {
+      try {
+        final currentSupaUser = SupabaseConfig.client.auth.currentUser;
+        if (currentSupaUser != null && (currentSupaUser.email ?? '').isNotEmpty) {
+          final provider = (currentSupaUser.appMetadata['provider']?.toString() ?? '')
+              .toLowerCase();
+          final uid = AuthSessionManager.currentUserId ?? currentSupaUser.id;
+          await AuthSessionManager.setAccountVerified(
+            method: provider == 'google' ? 'google' : 'email',
+            contact: currentSupaUser.email!,
+            userId: uid,
+          );
+          if (!mounted) return;
+          Navigator.pop(context, true);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('✅ Account verified (${currentSupaUser.email!})'),
+              backgroundColor: AppColors.gemEmerald,
+            ),
+          );
+          return;
+        }
+
+        await SupabaseConfig.client.auth.signInWithOAuth(
+          OAuthProvider.google,
+          redirectTo: Uri.base.origin,
+        );
+
+        final afterUser = SupabaseConfig.client.auth.currentUser;
+        if (afterUser != null && (afterUser.email ?? '').isNotEmpty) {
+          final uid = AuthSessionManager.currentUserId ?? afterUser.id;
+          await AuthSessionManager.setAccountVerified(
+            method: 'google',
+            contact: afterUser.email!,
+            userId: uid,
+          );
+          if (!mounted) return;
+          Navigator.pop(context, true);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('✅ Google verified (${afterUser.email!})'),
+              backgroundColor: AppColors.gemEmerald,
+            ),
+          );
+          return;
+        }
+
+        if (mounted) {
+          setState(() {
+            _isBusy = false;
+            _infoMsg =
+                'Complete Google sign-in in the redirected window, or verify instantly via the Email tab.';
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _isBusy = false;
+            _errorMsg =
+                'Google Web OAuth is unavailable ($e). Please verify using the Email or Phone tab.';
+          });
+        }
+      }
+      return;
+    }
 
     try {
       final googleSignIn = GoogleSignIn(scopes: ['email', 'profile']);
@@ -236,19 +294,20 @@ class _AccountVerificationSheetState extends State<AccountVerificationSheet> {
       _infoMsg = null;
     });
 
-    final uid = AuthSessionManager.currentUserId ?? '';
+    final preUid = AuthSessionManager.currentUserId ?? '';
     try {
+      AuthResponse authResponse;
       try {
-        await SupabaseConfig.client.auth.signUp(
+        authResponse = await SupabaseConfig.client.auth.signUp(
           email: email,
           password: password,
-          data: {'linked_uid': uid},
+          data: {'linked_uid': preUid},
         );
       } on AuthException catch (authErr) {
         final msgLower = authErr.message.toLowerCase();
         if (msgLower.contains('already registered') ||
             msgLower.contains('already exists')) {
-          await SupabaseConfig.client.auth.signInWithPassword(
+          authResponse = await SupabaseConfig.client.auth.signInWithPassword(
             email: email,
             password: password,
           );
@@ -257,6 +316,7 @@ class _AccountVerificationSheetState extends State<AccountVerificationSheet> {
         }
       }
 
+      final uid = AuthSessionManager.currentUserId ?? authResponse.user?.id ?? preUid;
       await AuthSessionManager.setAccountVerified(
         method: 'email',
         contact: email,

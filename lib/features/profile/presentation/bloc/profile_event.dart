@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:equatable/equatable.dart';
 
 abstract class ProfileEvent extends Equatable {
@@ -108,6 +109,7 @@ class UpdateProfileDetailsEvent extends ProfileEvent {
   final String? bio;
   final String? gender;
   final int? age;
+  final Completer<void>? completer;
 
   const UpdateProfileDetailsEvent({
     this.nickname,
@@ -118,6 +120,7 @@ class UpdateProfileDetailsEvent extends ProfileEvent {
     this.bio,
     this.gender,
     this.age,
+    this.completer,
   });
 
   @override

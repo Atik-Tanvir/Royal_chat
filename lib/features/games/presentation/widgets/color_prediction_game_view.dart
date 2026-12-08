@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
@@ -25,12 +26,14 @@ class ColorPredictionGameView extends StatelessWidget {
   final String? partyRoomId;
   final String? partyRoomName;
   final bool isDrawerMode;
+  final int roomPlayerCount;
 
   const ColorPredictionGameView({
     super.key,
     this.partyRoomId,
     this.partyRoomName,
     this.isDrawerMode = false,
+    this.roomPlayerCount = 1,
   });
 
   @override
@@ -44,15 +47,22 @@ class ColorPredictionGameView extends StatelessWidget {
           partyRoomName: partyRoomName,
           initialUserCoinBalance: initialCoinBalance,
         )),
-      child: _ColorGameViewContent(isDrawerMode: isDrawerMode),
+      child: _ColorGameViewContent(
+        isDrawerMode: isDrawerMode,
+        roomPlayerCount: roomPlayerCount,
+      ),
     );
   }
 }
 
 class _ColorGameViewContent extends StatefulWidget {
   final bool isDrawerMode;
+  final int roomPlayerCount;
 
-  const _ColorGameViewContent({required this.isDrawerMode});
+  const _ColorGameViewContent({
+    required this.isDrawerMode,
+    required this.roomPlayerCount,
+  });
 
   @override
   State<_ColorGameViewContent> createState() => _ColorGameViewContentState();
@@ -61,6 +71,7 @@ class _ColorGameViewContent extends StatefulWidget {
 class _ColorGameViewContentState extends State<_ColorGameViewContent> {
   final TextEditingController _coinInputController =
       TextEditingController(text: '100');
+  bool _isAdDialogOpen = false;
 
   @override
   void dispose() {
@@ -109,10 +120,17 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
         ),
         BlocListener<ColorGameBloc, ColorGameState>(
           listenWhen: (prev, curr) =>
-              prev.openWatchAdModalTick != curr.openWatchAdModalTick,
-          listener: (context, state) {
+              prev.openWatchAdModalTick != curr.openWatchAdModalTick &&
+              curr.openWatchAdModalTick > 0,
+          listener: (context, state) async {
+            if (_isAdDialogOpen) return;
+            if (!state.rewardedAdsConfig.adsEnabled ||
+                state.rewardedAdsConfig.activeAds.isEmpty) {
+              return;
+            }
+            _isAdDialogOpen = true;
             final gameBloc = context.read<ColorGameBloc>();
-            showDialog(
+            await showDialog<void>(
               context: context,
               barrierDismissible: false,
               builder: (_) => RewardedAdPlayerDialog(
@@ -120,6 +138,9 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
                 onClaimReward: (ad) => gameBloc.add(ClaimColorAdRewardEvent(ad)),
               ),
             );
+            if (mounted) {
+              _isAdDialogOpen = false;
+            }
           },
         ),
         BlocListener<ColorGameBloc, ColorGameState>(
@@ -142,10 +163,19 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
       child: BlocBuilder<ColorGameBloc, ColorGameState>(
         builder: (context, state) {
           final gameBloc = context.read<ColorGameBloc>();
+          final isBettingLocked = state.timeLeft <= 5 || state.isRevealing;
           final currentUid = AuthSessionManager.currentUserId;
           final balance = (currentUid == null || currentUid.isEmpty)
               ? state.guestFallbackBalance
               : state.syncedUserCoinBalance;
+          final liveGroupCount = <String>{
+            ...state.recentGroupActivity.map((b) => b.userId),
+            if (state.userBets.isNotEmpty)
+              (currentUid == null || currentUid.isEmpty ? 'local_guest' : currentUid),
+          }.length;
+          final activePlayersCount = state.isGroupMode
+              ? max(max(1, widget.roomPlayerCount), liveGroupCount)
+              : 1;
 
           return Container(
             decoration: BoxDecoration(
@@ -193,6 +223,7 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
                         isGroupMode: state.isGroupMode,
                         timeLeft: state.timeLeft,
                         accentColor: const Color(0xFFF472B6),
+                        activePlayersCount: activePlayersCount,
                         onModeChanged: (toGroup) =>
                             gameBloc.add(SwitchColorGameModeEvent(toGroup)),
                       );
@@ -322,8 +353,8 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
                   if (state.isGroupMode && state.recentGroupActivity.isNotEmpty)
                     _buildGroupActivityTicker(state),
 
-                  // Urgent Locking Banner in last 5 seconds
-                  if (state.timeLeft <= 5 && !state.isRevealing)
+                  // Urgent Locking Banner in last 5 seconds & reveal
+                  if (isBettingLocked)
                     Container(
                       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -338,7 +369,9 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
                           const Icon(Icons.lock_rounded, color: Color(0xFFFF416C), size: 14),
                           const SizedBox(width: 6),
                           Text(
-                            '🔒 BETTING CLOSED • FINAL DRAW (00:0${state.timeLeft})',
+                            state.isRevealing
+                                ? '🔒 BETTING CLOSED • DRAWING WINNER...'
+                                : '🔒 BETTING CLOSED • FINAL DRAW (00:0${state.timeLeft})',
                             style: const TextStyle(
                               color: Color(0xFFFF416C),
                               fontSize: 11,
@@ -353,11 +386,17 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
                   // 3 Color Betting Zones (RED | VIOLET | GREEN)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Row(
-                      children: kColorGameOptions
-                          .map((opt) =>
-                              Expanded(child: _buildColorZoneCard(context, state, opt)))
-                          .toList(),
+                    child: IgnorePointer(
+                      ignoring: isBettingLocked,
+                      child: Opacity(
+                        opacity: isBettingLocked ? 0.68 : 1.0,
+                        child: Row(
+                          children: kColorGameOptions
+                              .map((opt) =>
+                                  Expanded(child: _buildColorZoneCard(context, state, opt)))
+                              .toList(),
+                        ),
+                      ),
                     ),
                   ),
 
@@ -365,9 +404,9 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                     child: IgnorePointer(
-                      ignoring: state.timeLeft <= 5 || state.isRevealing,
+                      ignoring: isBettingLocked,
                       child: Opacity(
-                        opacity: (state.timeLeft <= 5 || state.isRevealing) ? 0.55 : 1.0,
+                        opacity: isBettingLocked ? 0.55 : 1.0,
                         child: GameCoinControlsBar(
                           controller: _coinInputController,
                           currentAmount: state.betInputAmount,
@@ -441,20 +480,9 @@ class _ColorGameViewContentState extends State<_ColorGameViewContent> {
     final isBettingLocked = state.timeLeft <= 5 || state.isRevealing;
 
     return GestureDetector(
-      onTap: () {
-        if (isBettingLocked) {
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('🔒 Betting is closed! Final draw in progress...'),
-              backgroundColor: Color(0xFFFF0055),
-              duration: Duration(milliseconds: 1400),
-            ),
-          );
-          return;
-        }
-        context.read<ColorGameBloc>().add(PlaceColorBetEvent(option));
-      },
+      onTap: isBettingLocked
+          ? null
+          : () => context.read<ColorGameBloc>().add(PlaceColorBetEvent(option)),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         margin: const EdgeInsets.symmetric(horizontal: 4),

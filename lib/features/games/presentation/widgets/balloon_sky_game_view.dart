@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
@@ -21,7 +22,12 @@ import 'rewarded_ad_player_dialog.dart';
 /// - Free Play earns coins + Optional 2x Double Stake Challenge (speedier progressive curve)
 /// - Admin-controlled Rewarded Ads when coins run out or via Free Coins button
 class BalloonSkyGameView extends StatelessWidget {
-  const BalloonSkyGameView({super.key});
+  final int roomPlayerCount;
+
+  const BalloonSkyGameView({
+    super.key,
+    this.roomPlayerCount = 1,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -30,13 +36,15 @@ class BalloonSkyGameView extends StatelessWidget {
     return BlocProvider<BalloonGameBloc>(
       create: (_) => BalloonGameBloc(repository: BucketGameRepositoryImpl())
         ..add(InitBalloonGameEvent(initialUserCoinBalance: initialCoinBalance)),
-      child: const _BalloonSkyViewContent(),
+      child: _BalloonSkyViewContent(roomPlayerCount: roomPlayerCount),
     );
   }
 }
 
 class _BalloonSkyViewContent extends StatefulWidget {
-  const _BalloonSkyViewContent();
+  final int roomPlayerCount;
+
+  const _BalloonSkyViewContent({required this.roomPlayerCount});
 
   @override
   State<_BalloonSkyViewContent> createState() => _BalloonSkyViewContentState();
@@ -45,6 +53,7 @@ class _BalloonSkyViewContent extends StatefulWidget {
 class _BalloonSkyViewContentState extends State<_BalloonSkyViewContent> {
   final TextEditingController _stakeController =
       TextEditingController(text: '100');
+  bool _isAdDialogOpen = false;
 
   @override
   void dispose() {
@@ -96,10 +105,17 @@ class _BalloonSkyViewContentState extends State<_BalloonSkyViewContent> {
         ),
         BlocListener<BalloonGameBloc, BalloonGameState>(
           listenWhen: (prev, curr) =>
-              prev.openWatchAdModalTick != curr.openWatchAdModalTick,
-          listener: (context, state) {
+              prev.openWatchAdModalTick != curr.openWatchAdModalTick &&
+              curr.openWatchAdModalTick > 0,
+          listener: (context, state) async {
+            if (_isAdDialogOpen) return;
+            if (!state.rewardedAdsConfig.adsEnabled ||
+                state.rewardedAdsConfig.activeAds.isEmpty) {
+              return;
+            }
+            _isAdDialogOpen = true;
             final gameBloc = context.read<BalloonGameBloc>();
-            showDialog(
+            await showDialog<void>(
               context: context,
               barrierDismissible: false,
               builder: (_) => RewardedAdPlayerDialog(
@@ -108,6 +124,9 @@ class _BalloonSkyViewContentState extends State<_BalloonSkyViewContent> {
                     gameBloc.add(ClaimBalloonAdRewardEvent(ad)),
               ),
             );
+            if (mounted) {
+              _isAdDialogOpen = false;
+            }
           },
         ),
         BlocListener<BalloonGameBloc, BalloonGameState>(
@@ -202,37 +221,64 @@ class _BalloonSkyViewContentState extends State<_BalloonSkyViewContent> {
                             ],
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0EA5E9).withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: const Color(0xFF38BDF8),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.person_rounded,
-                                color: Color(0xFF7DD3FC),
-                                size: 13,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 4,
                               ),
-                              SizedBox(width: 4),
-                              Text(
-                                'Solo Only',
-                                style: TextStyle(
-                                  color: Color(0xFF7DD3FC),
-                                  fontSize: 10.5,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981).withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFF34D399).withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: Text(
+                                '👥 ${max(1, widget.roomPlayerCount)} Playing',
+                                style: const TextStyle(
+                                  color: Color(0xFF6EE7B7),
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0EA5E9).withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFF38BDF8),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.person_rounded,
+                                    color: Color(0xFF7DD3FC),
+                                    size: 13,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Solo Only',
+                                    style: TextStyle(
+                                      color: Color(0xFF7DD3FC),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -390,8 +436,10 @@ class _BalloonSkyViewContentState extends State<_BalloonSkyViewContent> {
                             ),
                           ),
                         ),
-                        // Prominent Watch Ad Option to get coins if balance is low or zero
-                        if (balance < state.stakeInputAmount)
+                        // Prominent Watch Ad Option to get coins if balance is low or zero & ads are enabled
+                        if (balance < state.stakeInputAmount &&
+                            state.rewardedAdsConfig.adsEnabled &&
+                            state.rewardedAdsConfig.activeAds.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
                             child: SizedBox(

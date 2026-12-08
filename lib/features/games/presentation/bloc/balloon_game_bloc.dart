@@ -16,6 +16,9 @@ class BalloonGameBloc extends Bloc<BalloonGameEvent, BalloonGameState> {
   static const String _gameId = 'game_balloon_sky';
 
   final BucketGameRepository repository;
+  final DateTime _initAt = DateTime.now();
+  bool _hasHydratedUserBalance = false;
+  DateTime? _lastAdPromptAt;
 
   BalloonGameBloc({required this.repository}) : super(const BalloonGameState()) {
     on<InitBalloonGameEvent>(_onInit);
@@ -67,10 +70,12 @@ class BalloonGameBloc extends Bloc<BalloonGameEvent, BalloonGameState> {
   }
 
   void _onInit(InitBalloonGameEvent event, Emitter<BalloonGameState> emit) {
+    _hasHydratedUserBalance = event.initialUserCoinBalance > 0;
     emit(state.copyWith(
       syncedUserCoinBalance: event.initialUserCoinBalance,
       phase: BalloonGamePhase.ready,
     ));
+    add(const FetchBalloonRewardedAdsEvent(openDialogAfterFetch: false));
     add(const FetchBalloonGamesControlEvent());
   }
 
@@ -78,6 +83,7 @@ class BalloonGameBloc extends Bloc<BalloonGameEvent, BalloonGameState> {
     SyncBalloonUserBalanceEvent event,
     Emitter<BalloonGameState> emit,
   ) {
+    _hasHydratedUserBalance = true;
     emit(state.copyWith(syncedUserCoinBalance: event.newBalance));
   }
 
@@ -179,14 +185,21 @@ class BalloonGameBloc extends Bloc<BalloonGameEvent, BalloonGameState> {
     }
 
     if (currentBalance <= 0 || currentBalance < state.stakeInputAmount) {
-      emit(state.copyWith(
-        gamesConfig: latestConfig,
-        uiFeedbackMessage:
-            'Need more coins! Watch a quick video ad to get free coins.',
-        uiFeedbackNeedsAdRefill: true,
-        uiFeedbackTick: state.uiFeedbackTick + 1,
-      ));
-      add(const FetchBalloonRewardedAdsEvent(openDialogAfterFetch: true));
+      if (!isGuest &&
+          !_hasHydratedUserBalance &&
+          currentBalance == 0 &&
+          DateTime.now().difference(_initAt) <
+              const Duration(milliseconds: 1200)) {
+        emit(state.copyWith(
+          gamesConfig: latestConfig,
+          uiFeedbackMessage: 'Syncing coin balance, please try again...',
+          uiFeedbackNeedsAdRefill: false,
+          uiFeedbackTick: state.uiFeedbackTick + 1,
+        ));
+        return;
+      }
+      emit(state.copyWith(gamesConfig: latestConfig));
+      _triggerRewardedAdFetchIfDebounced();
       return;
     }
 
@@ -320,21 +333,59 @@ class BalloonGameBloc extends Bloc<BalloonGameEvent, BalloonGameState> {
       );
     }
 
-    if (stake > 0 && !wonDouble && finalBalance < 10) {
-      add(const FetchBalloonRewardedAdsEvent(openDialogAfterFetch: true));
+    if (stake > 0 &&
+        !wonDouble &&
+        finalBalance < 10 &&
+        state.rewardedAdsConfig.adsEnabled &&
+        state.rewardedAdsConfig.activeAds.isNotEmpty) {
+      _triggerRewardedAdFetchIfDebounced();
     }
+  }
+
+  void _triggerRewardedAdFetchIfDebounced() {
+    if (state.isLoadingAds) return;
+    final now = DateTime.now();
+    if (_lastAdPromptAt != null &&
+        now.difference(_lastAdPromptAt!) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastAdPromptAt = now;
+    add(const FetchBalloonRewardedAdsEvent(openDialogAfterFetch: true));
   }
 
   Future<void> _onFetchRewardedAds(
     FetchBalloonRewardedAdsEvent event,
     Emitter<BalloonGameState> emit,
   ) async {
+    if (state.isLoadingAds) return;
     emit(state.copyWith(isLoadingAds: true));
     final config = await repository.fetchActiveRewardedAds();
+    if (isClosed) return;
+
+    final canOpenDialog = event.openDialogAfterFetch &&
+        config.adsEnabled &&
+        config.activeAds.isNotEmpty;
+
+    if (event.openDialogAfterFetch && !canOpenDialog) {
+      emit(state.copyWith(
+        rewardedAdsConfig: config,
+        isLoadingAds: false,
+        uiFeedbackMessage:
+            'No rewarded ads available right now. Please visit Wallet to recharge.',
+        uiFeedbackNeedsAdRefill: true,
+        uiFeedbackTick: state.uiFeedbackTick + 1,
+      ));
+      return;
+    }
+
+    if (canOpenDialog) {
+      _lastAdPromptAt = DateTime.now();
+    }
+
     emit(state.copyWith(
       rewardedAdsConfig: config,
       isLoadingAds: false,
-      openWatchAdModalTick: event.openDialogAfterFetch
+      openWatchAdModalTick: canOpenDialog
           ? state.openWatchAdModalTick + 1
           : state.openWatchAdModalTick,
     ));

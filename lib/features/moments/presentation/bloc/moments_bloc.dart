@@ -240,17 +240,19 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
     Emitter<MomentsState> emit,
   ) async {
     final idx = state.posts.indexWhere((p) => p.id == event.postId);
-    if (idx == -1) return;
+    final targetPost = idx != -1 ? state.posts[idx] : event.fallbackPost;
+    if (targetPost == null) return;
 
-    final targetPost = state.posts[idx];
     final myProfile =
         state.mySocialProfile ?? _ensureMyProfile(state.profilesById);
     final now = DateTime.now();
 
     final updatedPosts = List<MomentPost>.from(state.posts);
-    updatedPosts[idx] = targetPost.copyWith(
-      sharesCount: targetPost.sharesCount + 1,
-    );
+    if (idx != -1) {
+      updatedPosts[idx] = targetPost.copyWith(
+        sharesCount: targetPost.sharesCount + 1,
+      );
+    }
 
     List<MomentStory> updatedStories = state.stories;
     String toast;
@@ -303,6 +305,12 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
         await _repository.saveStories(updatedStories);
         await _repository.createStoryRemote(sharedStory);
         toast = 'Shared post to your Story!';
+        break;
+      case SharePostTarget.shareToChat:
+        final chatLabel = (event.targetChatName?.trim().isNotEmpty ?? false)
+            ? event.targetChatName!.trim()
+            : 'chat';
+        toast = 'Sent to $chatLabel in Chat!';
         break;
       case SharePostTarget.copyLink:
         toast = 'Post link & summary copied!';
@@ -525,6 +533,11 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
         ? event.usernameHandle.trim()
         : '@${event.usernameHandle.trim()}';
 
+    final nextFlag =
+        (event.countryFlag != null && event.countryFlag!.trim().isNotEmpty)
+            ? event.countryFlag!.trim()
+            : base.countryFlag;
+
     final updatedProfile = base.copyWith(
       nickname: event.nickname.trim().isEmpty
           ? base.nickname
@@ -534,6 +547,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
       location: event.location.trim().isEmpty
           ? base.location
           : event.location.trim(),
+      countryFlag: nextFlag,
       avatarUrl: event.avatarUrl.trim().isEmpty
           ? base.avatarUrl
           : event.avatarUrl.trim(),
@@ -545,12 +559,13 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
         Map<String, SocialProfileDetails>.from(state.profilesById)
           ..[updatedProfile.userId] = updatedProfile;
 
-    // Keep all posts and stories authored by current user synced with updated name/avatar.
+    // Keep all posts and stories authored by current user synced with updated name/avatar/flag.
     final updatedPosts = state.posts.map((p) {
       if (p.authorId == updatedProfile.userId) {
         return p.copyWith(
           authorName: updatedProfile.nickname,
           authorAvatar: updatedProfile.avatarUrl,
+          countryFlag: updatedProfile.countryFlag,
         );
       }
       return p;
@@ -561,6 +576,7 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
         return s.copyWith(
           authorName: updatedProfile.nickname,
           authorAvatar: updatedProfile.avatarUrl,
+          countryFlag: updatedProfile.countryFlag,
         );
       }
       return s;
@@ -582,6 +598,11 @@ class MomentsBloc extends Bloc<MomentsEvent, MomentsState> {
       email: AuthSessionManager.currentUserEmail ?? 'player@royalchatlive.app',
       avatarUrl: updatedProfile.avatarUrl,
     );
+    if (event.countryFlag != null && event.countryFlag!.trim().isNotEmpty) {
+      await AuthSessionManager.saveProfileDetails(
+        countryFlag: updatedProfile.countryFlag,
+      );
+    }
 
     await _repository.saveSocialProfiles(updatedProfiles);
     await _repository.savePosts(updatedPosts);

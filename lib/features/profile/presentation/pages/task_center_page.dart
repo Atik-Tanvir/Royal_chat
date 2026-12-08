@@ -7,6 +7,9 @@ import '../../../../core/services/security_guard_service.dart';
 import '../../../../core/widgets/currency_badge.dart';
 import '../../../../core/widgets/gemgala_background.dart';
 import '../../../../core/widgets/royal_coin_icon.dart';
+import '../../../games/data/repositories/bucket_game_repository_impl.dart';
+import '../../../games/domain/entities/rewarded_ad_item.dart';
+import '../../../games/presentation/widgets/rewarded_ad_player_dialog.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
 import '../bloc/profile_state.dart';
@@ -61,7 +64,7 @@ class TaskCenterPage extends StatefulWidget {
 }
 
 class _TaskCenterPageState extends State<TaskCenterPage> {
-  int _dailyPoints = 60;
+  int _dailyPoints = 20;
   final List<TaskItem> _tasks = [
     TaskItem(
       id: 'task_signin',
@@ -109,12 +112,12 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
     ),
     TaskItem(
       id: 'task_watch_ad',
-      title: 'Support Platform',
-      subtitle: 'Watch a rewarded video promo',
-      icon: '📺',
+      title: 'Watch Rewarded Video • Free Coins',
+      subtitle: 'Watch a live rewarded video ad to earn free coins',
+      icon: '🎬',
       points: 10,
-      rewardCoins: 800,
-      currentProgress: 1,
+      rewardCoins: 500,
+      currentProgress: 0,
       targetProgress: 1,
       isClaimed: false,
     ),
@@ -147,10 +150,13 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
       for (int i = 0; i < _tasks.length; i++) {
         final key = 'task_${_tasks[i].id}_$today';
         if (prefs.getBool(key) == true) {
-          _tasks[i] = _tasks[i].copyWith(isClaimed: true);
+          _tasks[i] = _tasks[i].copyWith(
+            isClaimed: true,
+            currentProgress: _tasks[i].targetProgress,
+          );
         }
       }
-      for (final pts in [30, 60, 100]) {
+      for (final pts in [25, 50, 75, 100]) {
         if (prefs.getBool('chest_${pts}_$today') == true) {
           _openedChests.add(pts);
         }
@@ -223,6 +229,98 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('🎉 Claimed ${task.rewardCoins} Coins & +${task.points} Activity Points!'),
+        backgroundColor: const Color(0xFF10B981),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _watchRewardedAdTask(TaskItem task) async {
+    if (_isClaiming || task.isClaimed) return;
+
+    setState(() => _isClaiming = true);
+    final repo = BucketGameRepositoryImpl();
+    final adsConfig = await repo.fetchActiveRewardedAds();
+    if (!mounted) return;
+    setState(() => _isClaiming = false);
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => RewardedAdPlayerDialog(
+        config: adsConfig,
+        onClaimReward: (ad) => _completeRewardedAdTask(task, ad, repo),
+      ),
+    );
+  }
+
+  Future<void> _completeRewardedAdTask(
+    TaskItem task,
+    RewardedAdItem ad,
+    BucketGameRepositoryImpl repo,
+  ) async {
+    if (_isClaiming || task.isClaimed) return;
+
+    setState(() => _isClaiming = true);
+    final userId = AuthSessionManager.currentUserId ??
+        context.read<ProfileBloc>().state.profile.userId;
+
+    final claimRes = await SecurityGuardService.claimRewardServerVerified(
+      actionType: 'rewarded_ad',
+      userId: userId,
+      amount: ad.rewardCoins.toDouble(),
+      currency: 'coin',
+      description: 'Task Center Rewarded Ad',
+    );
+    if (!mounted) return;
+
+    if (!claimRes.ok) {
+      setState(() => _isClaiming = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            claimRes.blockedReason ?? 'Reward claim blocked by security policy.',
+          ),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('task_${task.id}_$today', true);
+
+    if (!mounted) return;
+
+    context.read<ProfileBloc>().add(
+          ClaimDailyRewardEvent(
+            dayNumber: 1,
+            rewardCoins: ad.rewardCoins.toDouble(),
+            alreadyCreditedOnServer: claimRes.verifiedByServer,
+          ),
+        );
+    await repo.recordAdRewardTransaction(userId: userId, ad: ad);
+
+    if (!mounted) return;
+    setState(() {
+      _isClaiming = false;
+      final index = _tasks.indexWhere((t) => t.id == task.id);
+      if (index != -1) {
+        _tasks[index] = _tasks[index].copyWith(
+          isClaimed: true,
+          currentProgress: _tasks[index].targetProgress,
+        );
+      }
+      _dailyPoints = _calculateTotalPoints();
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '🎉 Watched ${ad.network} ad! Claimed +${ad.rewardCoins} Coins & +${task.points} Activity Points!',
+        ),
         backgroundColor: const Color(0xFF10B981),
         behavior: SnackBarBehavior.floating,
       ),
@@ -717,7 +815,7 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
           ),
           const SizedBox(width: 8),
 
-          // Action button (Claimed, Claim, or In Progress)
+          // Action button (Claimed, Watch Ad, Claim, or In Progress)
           if (task.isClaimed)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -731,6 +829,41 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
                   color: Colors.white38,
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
+                ),
+              ),
+            )
+          else if (task.id == 'task_watch_ad')
+            GestureDetector(
+              onTap: _isClaiming ? null : () => _watchRewardedAdTask(task),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.play_circle_fill_rounded, color: Colors.black, size: 15),
+                    SizedBox(width: 4),
+                    Text(
+                      'Watch Ad',
+                      style: TextStyle(
+                        color: Colors.black,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             )

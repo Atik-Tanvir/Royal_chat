@@ -108,7 +108,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const maxAllowed = currency === 'coin' ? 10000 : 1000;
+    const maxAllowed =
+      currency === 'coin'
+        ? 10000
+        : actionType === 'referral_bonus'
+          ? 10000
+          : 1000;
     const roundedAmount = Math.round(rawAmount);
     if (!Number.isFinite(rawAmount) || roundedAmount <= 0 || roundedAmount > maxAllowed) {
       return NextResponse.json(

@@ -21,6 +21,7 @@ import 'wallet_transactions_page.dart';
 import '../widgets/diamond_conversion_sheet.dart';
 import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
 import 'account_security_page.dart';
+import 'invite_friends_page.dart';
 import 'task_center_page.dart';
 import 'backpack_store_page.dart';
 import '../../../moments/presentation/pages/social_profile_page.dart';
@@ -754,7 +755,7 @@ class ProfileTabPage extends StatelessWidget {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => const LeaderboardPage(initialTabIndex: 3),
+                  builder: (_) => const InviteFriendsPage(),
                 ),
               );
             },

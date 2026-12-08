@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
@@ -76,15 +77,50 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     final initialName =
         (rawName == 'Royal Player' || rawName == 'RoyalUser') ? '' : rawName;
     _nameController = TextEditingController(text: initialName);
-    _bioController = TextEditingController(text: currentProfile.bio);
-    _selectedCountry = currentProfile.country.isNotEmpty
-        ? currentProfile.country
-        : (AuthSessionManager.currentUserCountry ?? 'Global');
-    _selectedCountryFlag = currentProfile.countryFlag.isNotEmpty
-        ? currentProfile.countryFlag
-        : (AuthSessionManager.currentUserCountryFlag ?? '🌍');
-    _selectedLanguage =
-        currentProfile.language.isNotEmpty ? currentProfile.language : 'English';
+    _bioController = TextEditingController(
+      text: currentProfile.bio.isNotEmpty
+          ? currentProfile.bio
+          : (AuthSessionManager.currentUserBio ?? ''),
+    );
+
+    final savedCountry = AuthSessionManager.normalizeCountryName(
+      AuthSessionManager.currentUserCountry,
+    );
+    final profileCountry = AuthSessionManager.normalizeCountryName(
+      currentProfile.country,
+    );
+    final useSavedCountry = savedCountry.isNotEmpty &&
+        savedCountry != 'Global' &&
+        (AuthSessionManager.hasSavedCountry ||
+            profileCountry.isEmpty ||
+            profileCountry == 'Global');
+
+    _selectedCountry = useSavedCountry
+        ? savedCountry
+        : (profileCountry.isNotEmpty && profileCountry != 'Global'
+            ? profileCountry
+            : (savedCountry.isNotEmpty && savedCountry != 'Global'
+                ? savedCountry
+                : 'Bangladesh'));
+
+    final savedFlag = (AuthSessionManager.currentUserCountryFlag ?? '').trim();
+    _selectedCountryFlag = (useSavedCountry &&
+            savedFlag.isNotEmpty &&
+            savedFlag != '🌍')
+        ? savedFlag
+        : (currentProfile.countryFlag.isNotEmpty &&
+                currentProfile.countryFlag != '🌍'
+            ? currentProfile.countryFlag
+            : AuthSessionManager.flagForCountryName(_selectedCountry));
+
+    final savedLang = (AuthSessionManager.currentUserLanguage ?? '').trim();
+    final profileLang = currentProfile.language.trim();
+    final useSavedLang = savedLang.isNotEmpty &&
+        (AuthSessionManager.hasSavedLanguage || profileLang.isEmpty);
+    _selectedLanguage = useSavedLang
+        ? savedLang
+        : (profileLang.isNotEmpty ? profileLang : 'English');
+
     _selectedGender =
         currentProfile.gender.contains('♀') ? '♀ Female' : '♂ Male';
     final parsedDob = DateTime.tryParse(
@@ -163,47 +199,14 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     setState(() => _isSaving = true);
     final genderLabel =
         _selectedGender.contains('♀') ? '♀ $_selectedAge' : '♂ $_selectedAge';
-
-    context.read<ProfileBloc>().add(
-          UpdateProfileDetailsEvent(
-            nickname: newName,
-            avatarUrl: _avatarUrl.isNotEmpty ? _avatarUrl : null,
-            country: _selectedCountry,
-            countryFlag: _selectedCountryFlag,
-            language: _selectedLanguage,
-            bio: _bioController.text.trim(),
-            gender: genderLabel,
-            age: _selectedAge,
-          ),
-        );
-
-    try {
-      final momentsBloc = context.read<MomentsBloc>();
-      final existingProfile = momentsBloc.state.mySocialProfile;
-      final existingHandle = existingProfile?.usernameHandle ?? '';
-      final handle = existingHandle.isNotEmpty
-          ? existingHandle
-          : '@${newName.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}';
-      final effectiveAvatar = _avatarUrl.isNotEmpty
-          ? _avatarUrl
-          : context.read<ProfileBloc>().state.profile.avatarUrl;
-      momentsBloc.add(
-        UpdateMySocialProfileEvent(
-          nickname: newName,
-          usernameHandle: handle,
-          bio: _bioController.text.trim(),
-          location: _selectedCountry,
-          avatarUrl: effectiveAvatar,
-          coverGradientIndex: existingProfile?.coverGradientIndex ?? 0,
-          coverImageUrl: existingProfile?.coverImageUrl,
-        ),
-      );
-    } catch (_) {}
+    final normalizedCountry =
+        AuthSessionManager.normalizeCountryName(_selectedCountry);
+    final profileBloc = context.read<ProfileBloc>();
 
     await AuthSessionManager.saveProfileDetails(
       name: newName,
       avatarUrl: _avatarUrl,
-      country: _selectedCountry,
+      country: normalizedCountry,
       countryFlag: _selectedCountryFlag,
       language: _selectedLanguage,
       bio: _bioController.text.trim(),
@@ -212,6 +215,49 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       birthday: _toIsoDate(_selectedBirthday),
     );
     await AuthSessionManager.markProfileSetupCompleted(true);
+
+    final syncCompleter = Completer<void>();
+    profileBloc.add(
+      UpdateProfileDetailsEvent(
+        nickname: newName,
+        avatarUrl: _avatarUrl.isNotEmpty ? _avatarUrl : null,
+        country: normalizedCountry,
+        countryFlag: _selectedCountryFlag,
+        language: _selectedLanguage,
+        bio: _bioController.text.trim(),
+        gender: genderLabel,
+        age: _selectedAge,
+        completer: syncCompleter,
+      ),
+    );
+    await syncCompleter.future
+        .timeout(const Duration(seconds: 4), onTimeout: () {});
+
+    if (mounted) {
+      try {
+        final momentsBloc = context.read<MomentsBloc>();
+        final existingProfile = momentsBloc.state.mySocialProfile;
+        final existingHandle = existingProfile?.usernameHandle ?? '';
+        final handle = existingHandle.isNotEmpty
+            ? existingHandle
+            : '@${newName.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}';
+        final effectiveAvatar = _avatarUrl.isNotEmpty
+            ? _avatarUrl
+            : profileBloc.state.profile.avatarUrl;
+        momentsBloc.add(
+          UpdateMySocialProfileEvent(
+            nickname: newName,
+            usernameHandle: handle,
+            bio: _bioController.text.trim(),
+            location: normalizedCountry,
+            countryFlag: _selectedCountryFlag,
+            avatarUrl: effectiveAvatar,
+            coverGradientIndex: existingProfile?.coverGradientIndex ?? 0,
+            coverImageUrl: existingProfile?.coverImageUrl,
+          ),
+        );
+      } catch (_) {}
+    }
 
     if (!mounted) return;
     setState(() => _isSaving = false);
@@ -250,7 +296,9 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
                     const Divider(color: Colors.white10, height: 1),
                 itemBuilder: (_, index) {
                   final item = EditProfileSheet.supportedCountries[index];
-                  final isSel = item['name'] == _selectedCountry;
+                  final isSel =
+                      AuthSessionManager.normalizeCountryName(item['name']) ==
+                          AuthSessionManager.normalizeCountryName(_selectedCountry);
                   return ListTile(
                     leading: Text(item['flag'] ?? '',
                         style: const TextStyle(fontSize: 24)),

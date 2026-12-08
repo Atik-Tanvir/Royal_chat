@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/services/meta_tracking_service.dart';
 import '../../../../core/services/payout_methods_service.dart';
+import '../../../../core/services/verification_gate.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/currency_constants.dart';
 import '../../../../core/widgets/payment_method_logo.dart';
@@ -705,6 +706,13 @@ class _PaymentCheckoutSheetState extends State<_PaymentCheckoutSheet> {
               onPressed: _isProcessing
                   ? null
                   : () async {
+                      final verified = await VerificationGate.ensureVerified(
+                        context,
+                        reason:
+                            'Verify your Google, Email, or Phone account before making payments or withdrawals.',
+                      );
+                      if (!verified || !context.mounted) return;
+
                       final sender = _senderController.text.trim();
                       final trxId = _trxIdController.text.trim();
 

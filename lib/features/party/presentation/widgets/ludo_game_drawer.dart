@@ -317,7 +317,32 @@ class _LudoGameDrawerState extends State<LudoGameDrawer> {
               const SizedBox(height: 10),
               _buildMetaBanner(),
               const SizedBox(height: 10),
-              ...List.generate(4, _buildHouseCard),
+              IgnorePointer(
+                ignoring: _isRolling,
+                child: Column(
+                  children: List.generate(4, _buildHouseCard),
+                ),
+              ),
+              if (_isRolling) ...[
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF0055).withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFFF416C)),
+                  ),
+                  child: const Text(
+                    '🔒 ROLLING DICE • BOARD LOCKED',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(0xFFFF416C),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ],
               if (_resultBannerText != null) ...[
                 const SizedBox(height: 6),
                 _buildResultBanner(),
@@ -331,9 +356,21 @@ class _LudoGameDrawerState extends State<LudoGameDrawer> {
                 _buildInlineNotice(),
               ],
               const SizedBox(height: 10),
-              _buildStakeChips(),
+              IgnorePointer(
+                ignoring: _isRolling,
+                child: Opacity(
+                  opacity: _isRolling ? 0.55 : 1.0,
+                  child: _buildStakeChips(),
+                ),
+              ),
               const SizedBox(height: 12),
-              _buildPlayButton(),
+              IgnorePointer(
+                ignoring: _isRolling,
+                child: Opacity(
+                  opacity: _isRolling ? 0.7 : 1.0,
+                  child: _buildPlayButton(),
+                ),
+              ),
             ],
           ),
         ),
@@ -400,24 +437,13 @@ class _LudoGameDrawerState extends State<LudoGameDrawer> {
                         color: AppColors.gemEmerald.withValues(alpha: 0.5),
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.people_alt_rounded,
-                          size: 12,
-                          color: Color(0xFF34D399),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${widget.playerCount} playing',
-                          style: const TextStyle(
-                            color: Color(0xFF34D399),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      '👥 ${max(1, widget.playerCount)} Playing',
+                      style: const TextStyle(
+                        color: Color(0xFF34D399),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],

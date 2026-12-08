@@ -47,15 +47,24 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
     return GemgalaBackground(
       child: Column(
         children: [
-          // Top Bar with functional Search and Add Friend buttons
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          // Sleek dark-emerald header with Search and Add Friend actions
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            decoration: BoxDecoration(
+              color: AppColors.darkEmerald.withValues(alpha: 0.72),
+              border: Border(
+                bottom: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+              ),
+            ),
             child: _isSearching
                 ? Row(
                     children: [
                       IconButton(
                         icon: const Icon(Icons.arrow_back_rounded,
-                            color: Colors.white, size: 24),
+                            color: Colors.white, size: 22),
+                        visualDensity: VisualDensity.compact,
                         onPressed: () {
                           setState(() {
                             _isSearching = false;
@@ -64,15 +73,17 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
                           });
                         },
                       ),
+                      const SizedBox(width: 4),
                       Expanded(
                         child: Container(
                           height: 42,
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.12),
+                            color: Colors.white.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(22),
                             border: Border.all(
-                                color: AppColors.goldCoin.withOpacity(0.6)),
+                              color: AppColors.gemEmerald.withValues(alpha: 0.55),
+                            ),
                           ),
                           child: TextField(
                             controller: _searchController,
@@ -84,7 +95,19 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
                             },
                             decoration: InputDecoration(
                               hintText: 'Search chats or friends...',
-                              hintStyle: const TextStyle(color: Colors.white54),
+                              hintStyle: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 13.5,
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                color: AppColors.navItemActive,
+                                size: 19,
+                              ),
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 28,
+                                minHeight: 24,
+                              ),
                               border: InputBorder.none,
                               isDense: true,
                               contentPadding:
@@ -106,104 +129,43 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      GestureDetector(
+                      _headerActionButton(
+                        icon: Icons.person_add_alt_1_rounded,
+                        color: AppColors.goldCoin,
+                        tooltip: 'Add Friend',
                         onTap: () => _openAddFriendSheet(context),
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppColors.goldCoin.withOpacity(0.2),
-                          ),
-                          child: const Icon(
-                            Icons.person_add_alt_1_rounded,
-                            color: AppColors.goldCoin,
-                            size: 22,
-                          ),
-                        ),
                       ),
                     ],
                   )
                 : Row(
                     children: [
-                      const RoyalBrandLogo(size: 26),
+                      const RoyalBrandLogo(size: 28),
                       const SizedBox(width: 10),
                       Text(
                         'Messages',
-                        style: AppTextStyles.headerLarge.copyWith(fontSize: 20),
-                      ),
-                      const Spacer(),
-                      // Functional Add Friend / Start Chat Button
-                      GestureDetector(
-                        onTap: () => _openAddFriendSheet(context),
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white.withOpacity(0.08),
-                          ),
-                          child: const Icon(
-                            Icons.person_add_alt_1_rounded,
-                            color: AppColors.goldCoin,
-                            size: 24,
-                          ),
+                        style: AppTextStyles.headerLarge.copyWith(
+                          fontSize: 21,
+                          letterSpacing: 0.2,
                         ),
                       ),
+                      const Spacer(),
+                      _headerActionButton(
+                        icon: Icons.person_add_alt_1_rounded,
+                        color: AppColors.goldCoin,
+                        tooltip: 'Add Friend',
+                        onTap: () => _openAddFriendSheet(context),
+                      ),
                       const SizedBox(width: 10),
-                      // Functional Search Button
-                      GestureDetector(
+                      _headerActionButton(
+                        icon: Icons.search_rounded,
+                        color: AppColors.navItemActive,
+                        tooltip: 'Search Messages',
                         onTap: () {
                           setState(() => _isSearching = true);
                         },
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white.withOpacity(0.08),
-                          ),
-                          child: const Icon(
-                            Icons.search_rounded,
-                            color: AppColors.goldCoin,
-                            size: 26,
-                          ),
-                        ),
                       ),
                     ],
                   ),
-          ),
-
-          // Interactive Notification Ribbon
-          InkWell(
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('🔔 Message notifications enabled for live DMs & room alerts!'),
-                  backgroundColor: AppColors.gemEmerald,
-                ),
-              );
-            },
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              color: const Color(0xFFF9A825),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Message notification is turned off • Tap to enable',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                ],
-              ),
-            ),
           ),
 
           // Chat items list with Search Filtering
@@ -229,14 +191,24 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            _isSearching
-                                ? Icons.search_off_rounded
-                                : Icons.chat_bubble_outline_rounded,
-                            color: Colors.white38,
-                            size: 54,
+                          Container(
+                            padding: const EdgeInsets.all(18),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.06),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.1),
+                              ),
+                            ),
+                            child: Icon(
+                              _isSearching
+                                  ? Icons.search_off_rounded
+                                  : Icons.chat_bubble_outline_rounded,
+                              color: Colors.white54,
+                              size: 42,
+                            ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 14),
                           Text(
                             _isSearching
                                 ? 'No chats found matching "$_searchQuery"'
@@ -258,8 +230,12 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
                             ),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.goldCoin,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 11,
+                              ),
                               shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16)),
+                                  borderRadius: BorderRadius.circular(18)),
                             ),
                           ),
                         ],
@@ -268,14 +244,9 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
                   );
                 }
 
-                return ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
                   itemCount: filteredChats.length,
-                  separatorBuilder: (_, __) => Divider(
-                    color: Colors.white.withOpacity(0.05),
-                    height: 1,
-                    indent: 76,
-                  ),
                   itemBuilder: (context, index) {
                     final chat = filteredChats[index];
                     return _buildChatListItem(context, chat);
@@ -289,88 +260,224 @@ class _MessagesTabPageState extends State<MessagesTabPage> {
     );
   }
 
+  Widget _headerActionButton({
+    required IconData icon,
+    required Color color,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.08),
+              border: Border.all(
+                color: color.withValues(alpha: 0.28),
+              ),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildChatListItem(BuildContext context, ChatItem chat) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      onTap: () {
-        if (chat.title == 'System Messages' || chat.title == 'System Message') {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const SystemMessagesPage(),
-            ),
-          );
-        } else {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => ConversationPage(chat: chat),
-            ),
-          );
-        }
-      },
-      leading: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          _buildLeadingAvatar(chat),
-          if (chat.unreadCount > 0)
-            Positioned(
-              top: -2,
-              right: -2,
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: const BoxDecoration(
-                  color: AppColors.badgePink,
-                  shape: BoxShape.circle,
+    final isSystem =
+        chat.title == 'System Messages' || chat.title == 'System Message';
+    final hasUnread = chat.unreadCount > 0;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: hasUnread
+            ? AppColors.bgMidGreen.withValues(alpha: 0.68)
+            : Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: hasUnread
+              ? AppColors.gemEmerald.withValues(alpha: 0.45)
+              : Colors.white.withValues(alpha: 0.09),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () {
+            if (isSystem) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const SystemMessagesPage(),
                 ),
-                constraints: const BoxConstraints(
-                  minWidth: 18,
-                  minHeight: 18,
+              );
+            } else {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ConversationPage(chat: chat),
                 ),
-                child: Center(
-                  child: Text(
-                    '${chat.unreadCount}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      height: 1.0,
-                    ),
+              );
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    _buildLeadingAvatar(chat),
+                    if (chat.type == ChatType.direct)
+                      Positioned(
+                        right: -1,
+                        bottom: -1,
+                        child: Container(
+                          width: 13,
+                          height: 13,
+                          decoration: BoxDecoration(
+                            color: AppColors.gemEmerald,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppColors.darkEmerald,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    chat.title,
+                                    style: AppTextStyles.titleMedium.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (isSystem) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.gemEmerald
+                                          .withValues(alpha: 0.22),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Text(
+                                      'Official',
+                                      style: TextStyle(
+                                        color: AppColors.navItemActive,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            chat.timestamp,
+                            style: AppTextStyles.caption.copyWith(
+                              color: hasUnread
+                                  ? AppColors.navItemActive
+                                  : Colors.white54,
+                              fontWeight:
+                                  hasUnread ? FontWeight.w700 : FontWeight.w500,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              chat.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                color: hasUnread
+                                    ? Colors.white.withValues(alpha: 0.92)
+                                    : Colors.white60,
+                                fontSize: 13,
+                                fontWeight: hasUnread
+                                    ? FontWeight.w500
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                          if (hasUnread) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              constraints: const BoxConstraints(
+                                minWidth: 20,
+                                minHeight: 20,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.badgePink,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '${chat.unreadCount}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-              ),
+              ],
             ),
-        ],
-      ),
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              chat.title,
-              style: AppTextStyles.titleMedium.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Text(
-            chat.timestamp,
-            style: AppTextStyles.caption.copyWith(color: Colors.white54),
-          ),
-        ],
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Text(
-          chat.subtitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: Colors.white70,
-            fontSize: 13,
           ),
         ),
       ),

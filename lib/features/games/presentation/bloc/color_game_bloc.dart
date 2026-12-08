@@ -30,6 +30,9 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
   Timer? _soloRevealTimer;
   int? _lastProcessedGroupRound;
   int _tickCounter = 0;
+  final DateTime _initAt = DateTime.now();
+  bool _hasHydratedUserBalance = false;
+  DateTime? _lastAdPromptAt;
 
   ColorGameBloc({required this.repository}) : super(const ColorGameState()) {
     on<InitColorGameEvent>(_onInit);
@@ -69,6 +72,8 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
       kColorGameOptions[0], // RED
     ];
 
+    _hasHydratedUserBalance = event.initialUserCoinBalance > 0;
+
     emit(state.copyWith(
       isGroupMode: isGroup,
       isPartyLockedRoom: event.partyRoomId != null,
@@ -76,6 +81,8 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
       groupRoomName: roomName,
       syncedUserCoinBalance: event.initialUserCoinBalance,
       winnerHistory: initialHistory,
+      totalPoolCount: 0,
+      timeLeft: _bettingSeconds,
       clearRoundResultBanner: true,
     ));
 
@@ -93,6 +100,7 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
     SyncColorUserBalanceEvent event,
     Emitter<ColorGameState> emit,
   ) {
+    _hasHydratedUserBalance = true;
     emit(state.copyWith(syncedUserCoinBalance: event.coinBalance));
   }
 
@@ -116,7 +124,7 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
       clearRoundResultBanner: true,
       isRevealing: false,
       clearGroupWinners: true,
-      totalPoolCount: event.isGroupMode ? 152400 : 131251,
+      totalPoolCount: 0,
       timeLeft: _bettingSeconds,
     ));
 
@@ -144,6 +152,7 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
       clearRevealedColor: true,
       clearRoundResultBanner: true,
       clearGroupWinners: true,
+      totalPoolCount: 0,
     ));
 
     _subscribeRoom(event.roomId);
@@ -186,11 +195,7 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
     } else {
       if (state.isRevealing) return;
       final nextTime = state.timeLeft - 1;
-      int nextPool = state.totalPoolCount;
-
-      if (nextTime > 5 && nextTime % 3 == 0) {
-        nextPool += _random.nextInt(800) + 200;
-      }
+      final int nextPool = state.totalPoolCount;
 
       if (nextTime <= 0) {
         final winColor =
@@ -230,7 +235,7 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
       clearRoundResultBanner: true,
       didWinLastRound: false,
       userBets: const {},
-      totalPoolCount: 128000 + _random.nextInt(15000),
+      totalPoolCount: 0,
     ));
   }
 
@@ -253,7 +258,7 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
         didWinLastRound: false,
         isRevealing: false,
         clearGroupWinners: true,
-        totalPoolCount: 145000 + (currentRound % 9) * 3200,
+        totalPoolCount: 0,
       ));
     }
 
@@ -450,8 +455,12 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
       );
     }
 
-    if (!wonRound && totalMyBet > 0 && currentFinalBalance < 10) {
-      add(const FetchColorRewardedAdsEvent(openDialogAfterFetch: true));
+    if (!wonRound &&
+        totalMyBet > 0 &&
+        currentFinalBalance < 10 &&
+        state.rewardedAdsConfig.adsEnabled &&
+        state.rewardedAdsConfig.activeAds.isNotEmpty) {
+      _triggerRewardedAdFetchIfDebounced();
     }
   }
 
@@ -497,7 +506,19 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
         : state.syncedUserCoinBalance;
 
     if (availableBalance <= 0 || availableBalance < betAmount) {
-      add(const FetchColorRewardedAdsEvent(openDialogAfterFetch: true));
+      if (!isGuest &&
+          !_hasHydratedUserBalance &&
+          availableBalance == 0 &&
+          DateTime.now().difference(_initAt) <
+              const Duration(milliseconds: 1200)) {
+        emit(state.copyWith(
+          uiFeedbackMessage: 'Syncing coin balance, please try again...',
+          uiFeedbackNeedsAdRefill: false,
+          uiFeedbackTick: state.uiFeedbackTick + 1,
+        ));
+        return;
+      }
+      _triggerRewardedAdFetchIfDebounced();
       return;
     }
 
@@ -620,16 +641,50 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
     ));
   }
 
+  void _triggerRewardedAdFetchIfDebounced() {
+    if (state.isLoadingAds) return;
+    final now = DateTime.now();
+    if (_lastAdPromptAt != null &&
+        now.difference(_lastAdPromptAt!) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastAdPromptAt = now;
+    add(const FetchColorRewardedAdsEvent(openDialogAfterFetch: true));
+  }
+
   Future<void> _onFetchRewardedAds(
     FetchColorRewardedAdsEvent event,
     Emitter<ColorGameState> emit,
   ) async {
+    if (state.isLoadingAds) return;
     emit(state.copyWith(isLoadingAds: true));
     final config = await repository.fetchActiveRewardedAds();
+    if (isClosed) return;
+
+    final canOpenDialog = event.openDialogAfterFetch &&
+        config.adsEnabled &&
+        config.activeAds.isNotEmpty;
+
+    if (event.openDialogAfterFetch && !canOpenDialog) {
+      emit(state.copyWith(
+        rewardedAdsConfig: config,
+        isLoadingAds: false,
+        uiFeedbackMessage:
+            'No rewarded ads available right now. Please visit Wallet to recharge.',
+        uiFeedbackNeedsAdRefill: true,
+        uiFeedbackTick: state.uiFeedbackTick + 1,
+      ));
+      return;
+    }
+
+    if (canOpenDialog) {
+      _lastAdPromptAt = DateTime.now();
+    }
+
     emit(state.copyWith(
       rewardedAdsConfig: config,
       isLoadingAds: false,
-      openWatchAdModalTick: event.openDialogAfterFetch
+      openWatchAdModalTick: canOpenDialog
           ? state.openWatchAdModalTick + 1
           : state.openWatchAdModalTick,
     ));
@@ -676,7 +731,7 @@ class ColorGameBloc extends Bloc<ColorGameEvent, ColorGameState> {
   ) async {
     final config = await repository.fetchGamesControlConfig();
     if (isClosed) return;
-    final configuredRoundSec = config.roundSecondsFor(_gameId, fallback: 35);
+    final configuredRoundSec = config.roundSecondsFor(_gameId, fallback: 20);
     final nextTimeLeft = (!state.isGroupMode && state.timeLeft > configuredRoundSec)
         ? configuredRoundSec
         : state.timeLeft;

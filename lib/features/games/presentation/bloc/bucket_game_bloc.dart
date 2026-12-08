@@ -28,6 +28,9 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
   Timer? _soloRevealTimer;
   int? _lastProcessedGroupRound;
   int _tickCounter = 0;
+  final DateTime _initAt = DateTime.now();
+  bool _hasHydratedUserBalance = false;
+  DateTime? _lastAdPromptAt;
 
   BucketGameBloc({required this.repository}) : super(const BucketGameState()) {
     on<InitBucketGameEvent>(_onInit);
@@ -67,6 +70,8 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
       kBucketGameItems[1], // Watermelon 🍉
     ];
 
+    _hasHydratedUserBalance = event.initialUserCoinBalance > 0;
+
     emit(state.copyWith(
       isGroupMode: isGroup,
       isPartyLockedRoom: event.partyRoomId != null,
@@ -74,6 +79,7 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
       groupRoomName: roomName,
       syncedUserCoinBalance: event.initialUserCoinBalance,
       winnerHistory: initialHistory,
+      totalPoolCount: 0,
       clearRoundResultBanner: true,
     ));
 
@@ -91,6 +97,7 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
     SyncUserCoinBalanceEvent event,
     Emitter<BucketGameState> emit,
   ) {
+    _hasHydratedUserBalance = true;
     emit(state.copyWith(syncedUserCoinBalance: event.coinBalance));
   }
 
@@ -114,7 +121,7 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
       clearRoundResultBanner: true,
       isRevealing: false,
       clearGroupWinners: true,
-      totalPoolCount: event.isGroupMode ? 148500 : 131251,
+      totalPoolCount: 0,
       timeLeft: _bettingSeconds,
     ));
 
@@ -142,6 +149,7 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
       clearRevealedItem: true,
       clearRoundResultBanner: true,
       clearGroupWinners: true,
+      totalPoolCount: 0,
     ));
 
     _subscribeRoom(event.roomId);
@@ -184,11 +192,7 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
     } else {
       if (state.isRevealing) return;
       final nextTime = state.timeLeft - 1;
-      int nextPool = state.totalPoolCount;
-
-      if (nextTime > 5 && nextTime % 3 == 0) {
-        nextPool += _random.nextInt(800) + 200;
-      }
+      final int nextPool = state.totalPoolCount;
 
       if (nextTime <= 0) {
         final winItem = kBucketGameItems[_random.nextInt(kBucketGameItems.length)];
@@ -227,7 +231,7 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
       clearRoundResultBanner: true,
       didWinLastRound: false,
       userBets: const {},
-      totalPoolCount: 128000 + _random.nextInt(15000),
+      totalPoolCount: 0,
     ));
   }
 
@@ -250,7 +254,7 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
         didWinLastRound: false,
         isRevealing: false,
         clearGroupWinners: true,
-        totalPoolCount: 142000 + (currentRound % 9) * 3400,
+        totalPoolCount: 0,
       ));
     }
 
@@ -406,9 +410,13 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
       );
     }
 
-    // If user lost all coins (balance < 10), auto-trigger Watch Ad prompt
-    if (!wonRound && totalMyBet > 0 && currentFinalBalance < 10) {
-      add(const FetchRewardedAdsEvent(openDialogAfterFetch: true));
+    // If user lost all coins (balance < 10), auto-trigger Watch Ad prompt only when ads are active
+    if (!wonRound &&
+        totalMyBet > 0 &&
+        currentFinalBalance < 10 &&
+        state.rewardedAdsConfig.adsEnabled &&
+        state.rewardedAdsConfig.activeAds.isNotEmpty) {
+      _triggerRewardedAdFetchIfDebounced();
     }
   }
 
@@ -425,7 +433,9 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
       return;
     }
 
-    if (state.timeLeft <= _lockWindowSeconds || state.isRevealing) {
+    if (state.timeLeft <= 5 ||
+        state.timeLeft <= _lockWindowSeconds ||
+        state.isRevealing) {
       emit(state.copyWith(
         uiFeedbackMessage: 'Round closing! Please wait for the next round.',
         uiFeedbackNeedsAdRefill: false,
@@ -454,7 +464,19 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
         : state.syncedUserCoinBalance;
 
     if (availableBalance <= 0 || availableBalance < betAmount) {
-      add(const FetchRewardedAdsEvent(openDialogAfterFetch: true));
+      if (!isGuest &&
+          !_hasHydratedUserBalance &&
+          availableBalance == 0 &&
+          DateTime.now().difference(_initAt) <
+              const Duration(milliseconds: 1200)) {
+        emit(state.copyWith(
+          uiFeedbackMessage: 'Syncing coin balance, please try again...',
+          uiFeedbackNeedsAdRefill: false,
+          uiFeedbackTick: state.uiFeedbackTick + 1,
+        ));
+        return;
+      }
+      _triggerRewardedAdFetchIfDebounced();
       return;
     }
 
@@ -577,16 +599,50 @@ class BucketGameBloc extends Bloc<BucketGameEvent, BucketGameState> {
     ));
   }
 
+  void _triggerRewardedAdFetchIfDebounced() {
+    if (state.isLoadingAds) return;
+    final now = DateTime.now();
+    if (_lastAdPromptAt != null &&
+        now.difference(_lastAdPromptAt!) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastAdPromptAt = now;
+    add(const FetchRewardedAdsEvent(openDialogAfterFetch: true));
+  }
+
   Future<void> _onFetchRewardedAds(
     FetchRewardedAdsEvent event,
     Emitter<BucketGameState> emit,
   ) async {
+    if (state.isLoadingAds) return;
     emit(state.copyWith(isLoadingAds: true));
     final config = await repository.fetchActiveRewardedAds();
+    if (isClosed) return;
+
+    final canOpenDialog = event.openDialogAfterFetch &&
+        config.adsEnabled &&
+        config.activeAds.isNotEmpty;
+
+    if (event.openDialogAfterFetch && !canOpenDialog) {
+      emit(state.copyWith(
+        rewardedAdsConfig: config,
+        isLoadingAds: false,
+        uiFeedbackMessage:
+            'No rewarded ads available right now. Please visit Wallet to recharge.',
+        uiFeedbackNeedsAdRefill: true,
+        uiFeedbackTick: state.uiFeedbackTick + 1,
+      ));
+      return;
+    }
+
+    if (canOpenDialog) {
+      _lastAdPromptAt = DateTime.now();
+    }
+
     emit(state.copyWith(
       rewardedAdsConfig: config,
       isLoadingAds: false,
-      openWatchAdModalTick: event.openDialogAfterFetch
+      openWatchAdModalTick: canOpenDialog
           ? state.openWatchAdModalTick + 1
           : state.openWatchAdModalTick,
     ));

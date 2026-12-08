@@ -13,18 +13,27 @@ import '../../../profile/presentation/bloc/profile_state.dart';
 
 class LuckyRaceGameDrawer extends StatefulWidget {
   final VoidCallback? onRechargeTap;
+  final int playerCount;
 
   const LuckyRaceGameDrawer({
     super.key,
     this.onRechargeTap,
+    this.playerCount = 1,
   });
 
-  static void show(BuildContext context, {VoidCallback? onRechargeTap}) {
+  static void show(
+    BuildContext context, {
+    VoidCallback? onRechargeTap,
+    int playerCount = 1,
+  }) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => LuckyRaceGameDrawer(onRechargeTap: onRechargeTap),
+      builder: (_) => LuckyRaceGameDrawer(
+        onRechargeTap: onRechargeTap,
+        playerCount: playerCount,
+      ),
     );
   }
 
@@ -36,8 +45,15 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
   int _selectedLane = 0; // 0: Stock, 1: ATV, 2: SUV
   int _selectedChip = 500;
   int _secondsRemaining = 33;
+  int _totalPool = 0;
   bool _autoRepeat = false;
+  bool _isRacing = false;
+  int? _winnerLaneIndex;
+  double _raceProgress = 0.0;
   Timer? _timer;
+  Timer? _raceTimer;
+
+  bool get _isLocked => _secondsRemaining <= 5 || _isRacing;
 
   final List<int> _chips = [100, 500, 1000, 5000, 10000];
 
@@ -46,7 +62,7 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
       'title': 'STOCK RACER',
       'sub': 'Balanced Speed',
       'odds': '1.9x',
-      'pool': '340.5K',
+      'pool': 0,
       'color': const Color(0xFF3B82F6),
       'icon': Icons.directions_car_filled,
       'myBet': 0,
@@ -55,7 +71,7 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
       'title': 'ATV DESERT',
       'sub': 'High Torque',
       'odds': '3.4x',
-      'pool': '210.8K',
+      'pool': 0,
       'color': const Color(0xFF10B981),
       'icon': Icons.two_wheeler,
       'myBet': 0,
@@ -64,7 +80,7 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
       'title': 'SUV BEAST',
       'sub': 'Super Jackpot',
       'odds': '9.9x',
-      'pool': '82.0K',
+      'pool': 0,
       'color': const Color(0xFFFF5252),
       'icon': Icons.agriculture,
       'myBet': 0,
@@ -80,17 +96,27 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
   }
 
   void _startTimer() {
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return;
+      if (!mounted || _isRacing) return;
       if (_secondsRemaining > 1) {
         setState(() => _secondsRemaining--);
       } else {
+        setState(() => _secondsRemaining = 0);
         _resolveRaceRound();
       }
     });
   }
 
-  void _resolveRaceRound() async {
+  String _formatCoins(int value) {
+    return value.toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]},',
+    );
+  }
+
+  Future<void> _resolveRaceRound() async {
+    if (_isRacing || !mounted) return;
     final random = Random();
     // Weighted selection: Stock (50%), ATV (35%), SUV (15%)
     final roll = random.nextInt(100);
@@ -112,78 +138,169 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
       multiplier = 9.9;
     }
 
-    final userBet = (_lanes[winnerIndex]['myBet'] as int);
-    final winPayout = (userBet * multiplier).round();
-
     setState(() {
-      _secondsRemaining = 45;
-      _recentWinners.insert(0, winnerKey);
-      if (_recentWinners.length > 5) _recentWinners.removeLast();
+      _isRacing = true;
+      _raceProgress = 0.0;
+      _winnerLaneIndex = null;
     });
 
-    if (userBet > 0 && winPayout > 0) {
-      final currentUserId = AuthSessionManager.currentUserId;
-      if (currentUserId != null) {
-        try {
-          final profile = context.read<ProfileBloc>().state.profile;
-          final newBalance = profile.coinBalance + winPayout;
-          await SupabaseConfig.client
-              .from('profiles')
-              .update({'coin_balance': newBalance})
-              .eq('id', currentUserId);
+    // Run ~2.0s animated race ticks + ~0.8s winner reveal (~2.8s total)
+    int tick = 0;
+    const totalTicks = 8;
+    _raceTimer?.cancel();
+    _raceTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) async {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      tick++;
+      if (tick < totalTicks) {
+        setState(() => _raceProgress = tick / totalTicks);
+        return;
+      }
 
-          final tx = WalletTransaction(
-            id: 'RW-${DateTime.now().millisecondsSinceEpoch}',
-            userId: currentUserId,
-            type: 'conversion',
-            title: 'Lucky Race Won ($winnerKey $multiplier x)',
-            amount: winPayout.toDouble(),
-            currency: 'coin',
-            status: 'Completed',
-            gateway: 'Lucky Race',
-            createdAt: DateTime.now(),
-          );
-          await WalletTransactionService.recordTransaction(tx);
-          await WalletTransactionService.recordSupabaseCoinTransaction(
-            userId: currentUserId,
-            type: 'game_win',
-            amount: winPayout.toDouble(),
-            balanceAfter: newBalance,
-            description: 'Lucky Race Won ($winnerKey ${multiplier}x)',
-          );
+      timer.cancel();
 
-          if (mounted) {
-            context.read<ProfileBloc>().add(LoadUserProfileEvent());
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('🎉 Congratulations! You won $winPayout coins on $winnerKey!'),
-                backgroundColor: const Color(0xFF10B981),
-              ),
+      final prevBets = _lanes.map((lane) => lane['myBet'] as int).toList();
+      final prevTotalBet = prevBets.fold(0, (a, b) => a + b);
+      final userBet = prevBets[winnerIndex];
+      final winPayout = (userBet * multiplier).round();
+
+      setState(() {
+        _raceProgress = 1.0;
+        _winnerLaneIndex = winnerIndex;
+        _recentWinners.insert(0, winnerKey);
+        if (_recentWinners.length > 5) _recentWinners.removeLast();
+      });
+
+      if (userBet > 0 && winPayout > 0) {
+        final currentUserId = AuthSessionManager.currentUserId;
+        if (currentUserId != null) {
+          try {
+            final profileBloc = context.read<ProfileBloc>();
+            final newBalance = profileBloc.state.profile.coinBalance + winPayout;
+            profileBloc.add(
+              ProfileBalancesUpdatedFromRealtimeEvent(coinBalance: newBalance),
             );
+            await SupabaseConfig.client
+                .from('profiles')
+                .update({'coin_balance': newBalance})
+                .eq('id', currentUserId);
+
+            final tx = WalletTransaction(
+              id: 'RW-${DateTime.now().millisecondsSinceEpoch}',
+              userId: currentUserId,
+              type: 'conversion',
+              title: 'Lucky Race Won ($winnerKey ${multiplier}x)',
+              amount: winPayout.toDouble(),
+              currency: 'coin',
+              status: 'Completed',
+              gateway: 'Lucky Race',
+              createdAt: DateTime.now(),
+            );
+            await WalletTransactionService.recordTransaction(tx);
+            await WalletTransactionService.recordSupabaseCoinTransaction(
+              userId: currentUserId,
+              type: 'game_win',
+              amount: winPayout.toDouble(),
+              balanceAfter: newBalance,
+              description: 'Lucky Race Won ($winnerKey ${multiplier}x)',
+            );
+
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    '🎉 Congratulations! You won $winPayout coins on $winnerKey!',
+                  ),
+                  backgroundColor: const Color(0xFF10B981),
+                ),
+              );
+            }
+          } catch (e) {
+            debugPrint('[LuckyRace] Payout error: $e');
           }
-        } catch (e) {
-          debugPrint('[LuckyRace] Payout error: $e');
         }
       }
-    }
 
-    // Keep previous bets if Auto Repeat is active, otherwise clear
-    if (!_autoRepeat) {
+      await Future.delayed(const Duration(milliseconds: 800));
+      if (!mounted) return;
+
+      // Reset pools and bets to 0 cleanly for the next round
       setState(() {
+        _isRacing = false;
+        _winnerLaneIndex = null;
+        _raceProgress = 0.0;
+        _secondsRemaining = 35;
+        _totalPool = 0;
         for (final lane in _lanes) {
+          lane['pool'] = 0;
           lane['myBet'] = 0;
         }
       });
-    }
+
+      // If Auto-Repeat is active, only repeat if user still has enough balance
+      if (_autoRepeat && prevTotalBet > 0) {
+        final currentUserId = AuthSessionManager.currentUserId;
+        final profileBloc = context.read<ProfileBloc>();
+        final availableBalance = profileBloc.state.profile.coinBalance;
+        if (currentUserId != null && availableBalance >= prevTotalBet) {
+          final newBalance = availableBalance - prevTotalBet;
+          profileBloc.add(
+            ProfileBalancesUpdatedFromRealtimeEvent(coinBalance: newBalance),
+          );
+          setState(() {
+            for (int i = 0; i < _lanes.length; i++) {
+              _lanes[i]['myBet'] = prevBets[i];
+              _lanes[i]['pool'] = prevBets[i];
+            }
+            _totalPool = prevTotalBet;
+          });
+          try {
+            await SupabaseConfig.client
+                .from('profiles')
+                .update({'coin_balance': newBalance})
+                .eq('id', currentUserId);
+            final tx = WalletTransaction(
+              id: 'RB-${DateTime.now().millisecondsSinceEpoch}',
+              userId: currentUserId,
+              type: 'recharge',
+              title: 'Lucky Race Auto-Repeat Bet',
+              amount: prevTotalBet.toDouble(),
+              currency: 'coin',
+              status: 'Completed',
+              gateway: 'Lucky Race',
+              createdAt: DateTime.now(),
+            );
+            await WalletTransactionService.recordTransaction(tx);
+          } catch (e) {
+            debugPrint('[LuckyRace] Auto-repeat balance update error: $e');
+          }
+        } else {
+          if (mounted) {
+            setState(() => _autoRepeat = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Auto-repeat paused: insufficient coins.'),
+                backgroundColor: Colors.redAccent,
+              ),
+            );
+          }
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _raceTimer?.cancel();
     super.dispose();
   }
 
   void _placeBet() async {
+    if (_isLocked) return;
+
     final currentUserId = AuthSessionManager.currentUserId;
     if (currentUserId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -192,8 +309,9 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
       return;
     }
 
-    final profile = context.read<ProfileBloc>().state.profile;
-    if (profile.coinBalance < _selectedChip) {
+    final profileBloc = context.read<ProfileBloc>();
+    final currentBalance = profileBloc.state.profile.coinBalance;
+    if (currentBalance < _selectedChip) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Insufficient coins! Please recharge.'),
@@ -203,13 +321,20 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
       return;
     }
 
+    final newBalance = currentBalance - _selectedChip;
+    profileBloc.add(
+      ProfileBalancesUpdatedFromRealtimeEvent(coinBalance: newBalance),
+    );
+
     setState(() {
       _lanes[_selectedLane]['myBet'] =
           (_lanes[_selectedLane]['myBet'] as int) + _selectedChip;
+      _lanes[_selectedLane]['pool'] =
+          (_lanes[_selectedLane]['pool'] as int) + _selectedChip;
+      _totalPool += _selectedChip;
     });
 
     try {
-      final newBalance = profile.coinBalance - _selectedChip;
       await SupabaseConfig.client
           .from('profiles')
           .update({'coin_balance': newBalance})
@@ -227,10 +352,6 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
         createdAt: DateTime.now(),
       );
       await WalletTransactionService.recordTransaction(tx);
-
-      if (mounted) {
-        context.read<ProfileBloc>().add(LoadUserProfileEvent());
-      }
     } catch (e) {
       debugPrint('[LuckyRace] Bet balance update error: $e');
     }
@@ -304,22 +425,19 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
+                    color: const Color(0xFF10B981).withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFF34D399).withValues(alpha: 0.45),
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.group, size: 13, color: Colors.white70),
-                      const SizedBox(width: 4),
-                      Text(
-                        '1,280',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.8),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    '👥 ${max(1, widget.playerCount)} Playing',
+                    style: const TextStyle(
+                      color: Color(0xFF6EE7B7),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 const Spacer(),
@@ -376,9 +494,9 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
                     fontSize: 12,
                   ),
                 ),
-                const Text(
-                  '🪙 833.2K',
-                  style: TextStyle(
+                Text(
+                  '🪙 ${_formatCoins(_totalPool)}',
+                  style: const TextStyle(
                     color: Color(0xFFFFD700),
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
@@ -420,132 +538,207 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
+
+          if (_isLocked)
+            Container(
+              margin: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFF0055).withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFF2A55), width: 1.3),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    _isRacing ? Icons.flag_rounded : Icons.lock_rounded,
+                    color: const Color(0xFFFF416C),
+                    size: 14,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _isRacing
+                        ? (_winnerLaneIndex != null
+                            ? '🏆 ${_lanes[_winnerLaneIndex!]['title']} WINS!'
+                            : '🏁 BET LOCKED • RACE IN PROGRESS...')
+                        : '🔒 BET LOCKED • RACE STARTS IN ${_secondsRemaining}s',
+                    style: const TextStyle(
+                      color: Color(0xFFFF416C),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            const SizedBox(height: 4),
 
           // 3 Betting Lanes
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              children: List.generate(3, (index) {
-                final lane = _lanes[index];
-                final isSelected = _selectedLane == index;
-                final Color laneColor = lane['color'] as Color;
+            child: IgnorePointer(
+              ignoring: _isLocked,
+              child: Opacity(
+                opacity: _isLocked && _winnerLaneIndex == null ? 0.72 : 1.0,
+                child: Row(
+                  children: List.generate(3, (index) {
+                    final lane = _lanes[index];
+                    final isSelected = _selectedLane == index;
+                    final isWinner = _winnerLaneIndex == index;
+                    final Color laneColor = lane['color'] as Color;
+                    final double laneProgress = _isRacing
+                        ? (_winnerLaneIndex == index
+                            ? 1.0
+                            : (_raceProgress * (0.68 + index * 0.1)).clamp(0.0, 0.92))
+                        : 0.0;
 
-                return Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedLane = index),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: EdgeInsets.only(
-                        left: index == 0 ? 0 : 5,
-                        right: index == 2 ? 0 : 5,
-                      ),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? laneColor.withValues(alpha: 0.15)
-                            : const Color(0xFF1E2433),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isSelected
-                              ? laneColor
-                              : Colors.white.withValues(alpha: 0.08),
-                          width: isSelected ? 2 : 1,
-                        ),
-                        boxShadow: isSelected
-                            ? [
-                                BoxShadow(
-                                  color: laneColor.withValues(alpha: 0.3),
-                                  blurRadius: 12,
-                                  offset: const Offset(0, 4),
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: _isLocked
+                            ? null
+                            : () => setState(() => _selectedLane = index),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          margin: EdgeInsets.only(
+                            left: index == 0 ? 0 : 5,
+                            right: index == 2 ? 0 : 5,
+                          ),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: isWinner
+                                ? laneColor.withValues(alpha: 0.28)
+                                : isSelected
+                                    ? laneColor.withValues(alpha: 0.15)
+                                    : const Color(0xFF1E2433),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isWinner
+                                  ? const Color(0xFFFFD700)
+                                  : isSelected
+                                      ? laneColor
+                                      : Colors.white.withValues(alpha: 0.08),
+                              width: (isWinner || isSelected) ? 2 : 1,
+                            ),
+                            boxShadow: isWinner
+                                ? [
+                                    BoxShadow(
+                                      color: const Color(0xFFFFD700).withValues(alpha: 0.45),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ]
+                                : isSelected
+                                    ? [
+                                        BoxShadow(
+                                          color: laneColor.withValues(alpha: 0.3),
+                                          blurRadius: 12,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ]
+                                    : null,
+                          ),
+                          child: Column(
+                            children: [
+                              // Odds Badge
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
                                 ),
-                              ]
-                            : null,
-                      ),
-                      child: Column(
-                        children: [
-                          // Odds Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: laneColor,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              lane['odds'] as String,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w900,
+                                decoration: BoxDecoration(
+                                  color: laneColor,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  isWinner ? '🏆 ${lane['odds']}' : lane['odds'] as String,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          // Car Icon
-                          Icon(
-                            lane['icon'] as IconData,
-                            color: laneColor,
-                            size: 38,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            lane['title'] as String,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            lane['sub'] as String,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.45),
-                              fontSize: 9,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          // Pool on this car
-                          Text(
-                            '🪙 ${lane['pool']}',
-                            style: const TextStyle(
-                              color: Color(0xFFFFD700),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          if ((lane['myBet'] as int) > 0) ...[
-                            const SizedBox(height: 4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
+                              const SizedBox(height: 10),
+                              // Car Icon
+                              Icon(
+                                lane['icon'] as IconData,
+                                color: laneColor,
+                                size: 38,
                               ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF6366F1),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'My: ${lane['myBet']}',
+                              const SizedBox(height: 8),
+                              Text(
+                                lane['title'] as String,
+                                textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 9,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
-                            ),
-                          ],
-                        ],
+                              const SizedBox(height: 2),
+                              Text(
+                                lane['sub'] as String,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.45),
+                                  fontSize: 9,
+                                ),
+                              ),
+                              if (_isRacing) ...[
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: laneProgress,
+                                    minHeight: 5,
+                                    backgroundColor: Colors.black38,
+                                    valueColor: AlwaysStoppedAnimation<Color>(laneColor),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              // Pool on this car
+                              Text(
+                                '🪙 ${_formatCoins(lane['pool'] as int)}',
+                                style: const TextStyle(
+                                  color: Color(0xFFFFD700),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if ((lane['myBet'] as int) > 0) ...[
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF6366F1),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'My: ${lane['myBet']}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                );
-              }),
+                    );
+                  }),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -556,49 +749,57 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
             child: Row(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: _chips.map((chip) {
-                        final isChipSelected = _selectedChip == chip;
-                        return GestureDetector(
-                          onTap: () => setState(() => _selectedChip = chip),
-                          child: Container(
-                            margin: const EdgeInsets.only(right: 8),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isChipSelected
-                                  ? const Color(0xFFFFD700)
-                                  : const Color(0xFF1E2433),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: isChipSelected
-                                    ? const Color(0xFFFFD700)
-                                    : Colors.white.withValues(alpha: 0.1),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                const RoyalCoinIcon(size: 13),
-                                const SizedBox(width: 4),
-                                Text(
-                                  chip >= 1000 ? '${chip ~/ 1000}K' : '$chip',
-                                  style: TextStyle(
+                  child: IgnorePointer(
+                    ignoring: _isLocked,
+                    child: Opacity(
+                      opacity: _isLocked ? 0.5 : 1.0,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: _chips.map((chip) {
+                            final isChipSelected = _selectedChip == chip;
+                            return GestureDetector(
+                              onTap: _isLocked
+                                  ? null
+                                  : () => setState(() => _selectedChip = chip),
+                              child: Container(
+                                margin: const EdgeInsets.only(right: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isChipSelected
+                                      ? const Color(0xFFFFD700)
+                                      : const Color(0xFF1E2433),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
                                     color: isChipSelected
-                                        ? Colors.black87
-                                        : Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
+                                        ? const Color(0xFFFFD700)
+                                        : Colors.white.withValues(alpha: 0.1),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
+                                child: Row(
+                                  children: [
+                                    const RoyalCoinIcon(size: 13),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      chip >= 1000 ? '${chip ~/ 1000}K' : '$chip',
+                                      style: TextStyle(
+                                        color: isChipSelected
+                                            ? Colors.black87
+                                            : Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -682,33 +883,47 @@ class _LuckyRaceGameDrawerState extends State<LuckyRaceGameDrawer> {
                   },
                 ),
                 const SizedBox(width: 12),
-                // Big Bet Button
+                // Big Bet Button (Locked during last 5s & race)
                 Expanded(
-                  child: GestureDetector(
-                    onTap: _placeBet,
-                    child: Container(
-                      height: 48,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.4),
-                            blurRadius: 14,
-                            offset: const Offset(0, 4),
+                  child: IgnorePointer(
+                    ignoring: _isLocked,
+                    child: Opacity(
+                      opacity: _isLocked ? 0.5 : 1.0,
+                      child: GestureDetector(
+                        onTap: _isLocked ? null : _placeBet,
+                        child: Container(
+                          height: 48,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: _isLocked
+                                  ? const [Color(0xFF374151), Color(0xFF1F2937)]
+                                  : const [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: _isLocked
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: const Color(0xFF6366F1).withValues(alpha: 0.4),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
                           ),
-                        ],
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        'BET ${_lanes[_selectedLane]['odds']}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.8,
+                          alignment: Alignment.center,
+                          child: Text(
+                            _isRacing
+                                ? '🏁 RACING...'
+                                : (_isLocked
+                                    ? '🔒 BET LOCKED'
+                                    : 'BET ${_lanes[_selectedLane]['odds']}'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
                         ),
                       ),
                     ),

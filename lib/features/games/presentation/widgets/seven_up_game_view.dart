@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
@@ -25,12 +26,14 @@ class SevenUpGameView extends StatelessWidget {
   final String? partyRoomId;
   final String? partyRoomName;
   final bool isDrawerMode;
+  final int roomPlayerCount;
 
   const SevenUpGameView({
     super.key,
     this.partyRoomId,
     this.partyRoomName,
     this.isDrawerMode = false,
+    this.roomPlayerCount = 1,
   });
 
   @override
@@ -44,15 +47,22 @@ class SevenUpGameView extends StatelessWidget {
           partyRoomName: partyRoomName,
           initialUserCoinBalance: initialCoinBalance,
         )),
-      child: _SevenUpViewContent(isDrawerMode: isDrawerMode),
+      child: _SevenUpViewContent(
+        isDrawerMode: isDrawerMode,
+        roomPlayerCount: roomPlayerCount,
+      ),
     );
   }
 }
 
 class _SevenUpViewContent extends StatefulWidget {
   final bool isDrawerMode;
+  final int roomPlayerCount;
 
-  const _SevenUpViewContent({required this.isDrawerMode});
+  const _SevenUpViewContent({
+    required this.isDrawerMode,
+    required this.roomPlayerCount,
+  });
 
   @override
   State<_SevenUpViewContent> createState() => _SevenUpViewContentState();
@@ -61,6 +71,7 @@ class _SevenUpViewContent extends StatefulWidget {
 class _SevenUpViewContentState extends State<_SevenUpViewContent> {
   final TextEditingController _coinInputController =
       TextEditingController(text: '100');
+  bool _isAdDialogOpen = false;
 
   @override
   void dispose() {
@@ -109,10 +120,17 @@ class _SevenUpViewContentState extends State<_SevenUpViewContent> {
         ),
         BlocListener<SevenUpBloc, SevenUpState>(
           listenWhen: (prev, curr) =>
-              prev.openWatchAdModalTick != curr.openWatchAdModalTick,
-          listener: (context, state) {
+              prev.openWatchAdModalTick != curr.openWatchAdModalTick &&
+              curr.openWatchAdModalTick > 0,
+          listener: (context, state) async {
+            if (_isAdDialogOpen) return;
+            if (!state.rewardedAdsConfig.adsEnabled ||
+                state.rewardedAdsConfig.activeAds.isEmpty) {
+              return;
+            }
+            _isAdDialogOpen = true;
             final gameBloc = context.read<SevenUpBloc>();
-            showDialog(
+            await showDialog<void>(
               context: context,
               barrierDismissible: false,
               builder: (_) => RewardedAdPlayerDialog(
@@ -120,6 +138,9 @@ class _SevenUpViewContentState extends State<_SevenUpViewContent> {
                 onClaimReward: (ad) => gameBloc.add(ClaimSevenUpAdRewardEvent(ad)),
               ),
             );
+            if (mounted) {
+              _isAdDialogOpen = false;
+            }
           },
         ),
         BlocListener<SevenUpBloc, SevenUpState>(
@@ -146,6 +167,15 @@ class _SevenUpViewContentState extends State<_SevenUpViewContent> {
           final balance = (currentUid == null || currentUid.isEmpty)
               ? state.guestFallbackBalance
               : state.syncedUserCoinBalance;
+          final liveGroupCount = <String>{
+            ...state.recentGroupActivity.map((b) => b.userId),
+            if (state.userBets.isNotEmpty)
+              (currentUid == null || currentUid.isEmpty ? 'local_guest' : currentUid),
+          }.length;
+          final activePlayersCount = state.isGroupMode
+              ? max(max(1, widget.roomPlayerCount), liveGroupCount)
+              : 1;
+          final isBoardLocked = state.remainingSeconds <= 5 || state.isRevealing;
 
           final secPadded = state.elapsedSeconds.toString().padLeft(2, '0');
 
@@ -199,10 +229,10 @@ class _SevenUpViewContentState extends State<_SevenUpViewContent> {
                         subtitle:
                             '${roundSec}s Turbo Round • $upLabel & $sevenLabel Payout',
                         isGroupMode: state.isGroupMode,
-                        timeLeft: roundSec - state.elapsedSeconds,
+                        timeLeft: state.remainingSeconds,
                         customTimerText: '${secPadded}s / ${roundSec}s',
-                        isUrgentOverride:
-                            state.elapsedSeconds >= (roundSec - 6).clamp(5, roundSec),
+                        isUrgentOverride: state.remainingSeconds <= 5,
+                        activePlayersCount: activePlayersCount,
                         onModeChanged: (toGroup) =>
                             gameBloc.add(SwitchSevenUpModeEvent(toGroup)),
                       );
@@ -315,10 +345,48 @@ class _SevenUpViewContentState extends State<_SevenUpViewContent> {
                   if (state.isGroupMode && state.recentGroupActivity.isNotEmpty)
                     _buildGroupActivityTicker(state),
 
+                  if (isBoardLocked)
+                    Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDC2626).withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0xFFFF416C),
+                          width: 1.3,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.lock_rounded, color: Color(0xFFFF416C), size: 13),
+                          const SizedBox(width: 6),
+                          Text(
+                            state.isRevealing
+                                ? '🔒 BET LOCKED • REVEALING DICE...'
+                                : '🔒 BET LOCKED • FINAL SHAKE (${state.remainingSeconds}s)',
+                            style: const TextStyle(
+                              color: Color(0xFFFF416C),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.7,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
                   // Signature Simplified Felt Board (8 ~ 12 Top | 2 ~ 6 Bottom | Center 7 Circle)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    child: _buildSimplifiedFeltBoard(context, state),
+                    child: IgnorePointer(
+                      ignoring: isBoardLocked || state.isBettingLocked,
+                      child: Opacity(
+                        opacity: (isBoardLocked || state.isBettingLocked) ? 0.62 : 1.0,
+                        child: _buildSimplifiedFeltBoard(context, state),
+                      ),
+                    ),
                   ),
 
                   // Bottom Result History Strip (Clearly labeled Read-Only Table like Image 1)
@@ -327,17 +395,23 @@ class _SevenUpViewContentState extends State<_SevenUpViewContent> {
                   // Coin Controls
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                    child: GameCoinControlsBar(
-                      controller: _coinInputController,
-                      currentAmount: state.betInputAmount,
-                      onDecrement: () =>
-                          gameBloc.add(const StepSevenUpBetCoinEvent(isIncrement: false)),
-                      onIncrement: () =>
-                          gameBloc.add(const StepSevenUpBetCoinEvent(isIncrement: true)),
-                      onTextChanged: (txt) =>
-                          gameBloc.add(UpdateSevenUpCustomCoinTextEvent(txt)),
-                      onPresetSelected: (val) =>
-                          gameBloc.add(SetSevenUpPresetCoinEvent(val)),
+                    child: IgnorePointer(
+                      ignoring: isBoardLocked || state.isBettingLocked,
+                      child: Opacity(
+                        opacity: (isBoardLocked || state.isBettingLocked) ? 0.55 : 1.0,
+                        child: GameCoinControlsBar(
+                          controller: _coinInputController,
+                          currentAmount: state.betInputAmount,
+                          onDecrement: () =>
+                              gameBloc.add(const StepSevenUpBetCoinEvent(isIncrement: false)),
+                          onIncrement: () =>
+                              gameBloc.add(const StepSevenUpBetCoinEvent(isIncrement: true)),
+                          onTextChanged: (txt) =>
+                              gameBloc.add(UpdateSevenUpCustomCoinTextEvent(txt)),
+                          onPresetSelected: (val) =>
+                              gameBloc.add(SetSevenUpPresetCoinEvent(val)),
+                        ),
+                      ),
                     ),
                   ),
                 ],

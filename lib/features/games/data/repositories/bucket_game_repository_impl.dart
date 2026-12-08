@@ -127,12 +127,17 @@ class BucketGameRepositoryImpl implements BucketGameRepository {
 
     try {
       final tableAds = await SupabaseConfig.client
-          .from('ads_config')
-          .select()
-          .eq('is_enabled', true);
+          .from('ads_configs')
+          .select();
       if (tableAds.isNotEmpty) {
-        final items = (tableAds as List<dynamic>).map((row) {
-          final m = Map<String, dynamic>.from(row);
+        final enabledRows = (tableAds as List<dynamic>)
+            .where((row) => row is Map && row['is_enabled'] == true)
+            .toList();
+        if (enabledRows.isEmpty) {
+          return const RewardedAdsConfig(adsEnabled: false, activeAds: []);
+        }
+        final items = enabledRows.map((row) {
+          final m = Map<String, dynamic>.from(row as Map);
           return RewardedAdItem(
             id: m['id']?.toString() ?? 'ad_${m.hashCode}',
             title: m['title']?.toString() ?? 'Sponsored Ad',
@@ -150,7 +155,7 @@ class BucketGameRepositoryImpl implements BucketGameRepository {
         return RewardedAdsConfig(adsEnabled: true, activeAds: items);
       }
     } catch (e) {
-      debugPrint('[BucketGameRepo] Supabase ads_config query note: $e');
+      debugPrint('[BucketGameRepo] Supabase ads_configs query note: $e');
     }
 
     try {

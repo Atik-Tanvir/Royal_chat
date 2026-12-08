@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/auth_session_manager.dart';
@@ -25,12 +26,14 @@ class BucketPredictionGameView extends StatelessWidget {
   final String? partyRoomId;
   final String? partyRoomName;
   final bool isDrawerMode;
+  final int roomPlayerCount;
 
   const BucketPredictionGameView({
     super.key,
     this.partyRoomId,
     this.partyRoomName,
     this.isDrawerMode = false,
+    this.roomPlayerCount = 1,
   });
 
   @override
@@ -44,15 +47,22 @@ class BucketPredictionGameView extends StatelessWidget {
           partyRoomName: partyRoomName,
           initialUserCoinBalance: initialCoinBalance,
         )),
-      child: _BucketGameViewContent(isDrawerMode: isDrawerMode),
+      child: _BucketGameViewContent(
+        isDrawerMode: isDrawerMode,
+        roomPlayerCount: roomPlayerCount,
+      ),
     );
   }
 }
 
 class _BucketGameViewContent extends StatefulWidget {
   final bool isDrawerMode;
+  final int roomPlayerCount;
 
-  const _BucketGameViewContent({required this.isDrawerMode});
+  const _BucketGameViewContent({
+    required this.isDrawerMode,
+    required this.roomPlayerCount,
+  });
 
   @override
   State<_BucketGameViewContent> createState() => _BucketGameViewContentState();
@@ -61,6 +71,7 @@ class _BucketGameViewContent extends StatefulWidget {
 class _BucketGameViewContentState extends State<_BucketGameViewContent> {
   final TextEditingController _coinInputController =
       TextEditingController(text: '100');
+  bool _isAdDialogOpen = false;
 
   @override
   void dispose() {
@@ -109,10 +120,17 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
         ),
         BlocListener<BucketGameBloc, BucketGameState>(
           listenWhen: (prev, curr) =>
-              prev.openWatchAdModalTick != curr.openWatchAdModalTick,
-          listener: (context, state) {
+              prev.openWatchAdModalTick != curr.openWatchAdModalTick &&
+              curr.openWatchAdModalTick > 0,
+          listener: (context, state) async {
+            if (_isAdDialogOpen) return;
+            if (!state.rewardedAdsConfig.adsEnabled ||
+                state.rewardedAdsConfig.activeAds.isEmpty) {
+              return;
+            }
+            _isAdDialogOpen = true;
             final gameBloc = context.read<BucketGameBloc>();
-            showDialog(
+            await showDialog<void>(
               context: context,
               barrierDismissible: false,
               builder: (_) => RewardedAdPlayerDialog(
@@ -120,6 +138,9 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
                 onClaimReward: (ad) => gameBloc.add(ClaimAdRewardEvent(ad)),
               ),
             );
+            if (mounted) {
+              _isAdDialogOpen = false;
+            }
           },
         ),
         BlocListener<BucketGameBloc, BucketGameState>(
@@ -143,10 +164,19 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
         builder: (context, state) {
           final gameBloc = context.read<BucketGameBloc>();
           final isUrgent = state.timeLeft <= 5 && state.timeLeft > 0;
+          final isBettingLocked = state.timeLeft <= 5 || state.isRevealing;
           final currentUid = AuthSessionManager.currentUserId;
           final balance = (currentUid == null || currentUid.isEmpty)
               ? state.guestFallbackBalance
               : state.syncedUserCoinBalance;
+          final liveGroupCount = <String>{
+            ...state.recentGroupActivity.map((b) => b.userId),
+            if (state.userBets.isNotEmpty)
+              (currentUid == null || currentUid.isEmpty ? 'local_guest' : currentUid),
+          }.length;
+          final activePlayersCount = state.isGroupMode
+              ? max(max(1, widget.roomPlayerCount), liveGroupCount)
+              : 1;
 
           return Container(
             decoration: BoxDecoration(
@@ -193,6 +223,7 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
                         isGroupMode: state.isGroupMode,
                         timeLeft: state.timeLeft,
                         accentColor: const Color(0xFF38BDF8),
+                        activePlayersCount: activePlayersCount,
                         onModeChanged: (toGroup) =>
                             gameBloc.add(SwitchBucketGameModeEvent(toGroup)),
                       );
@@ -236,23 +267,63 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
                   _buildCenterBucketSection(state, isUrgent),
                   if (state.isGroupMode && state.recentGroupActivity.isNotEmpty)
                     _buildGroupActivityTicker(state),
+                  if (isBettingLocked)
+                    Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF0055).withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFF2A55), width: 1.3),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.lock_rounded, color: Color(0xFFFF416C), size: 13),
+                          const SizedBox(width: 6),
+                          Text(
+                            state.isRevealing
+                                ? '🔒 BET LOCKED • REVEALING WINNER...'
+                                : '🔒 BET LOCKED • FINAL DRAW (00:0${state.timeLeft})',
+                            style: const TextStyle(
+                              color: Color(0xFFFF416C),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.7,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: _buildEightItemGrid(context, state),
+                    child: IgnorePointer(
+                      ignoring: isBettingLocked,
+                      child: Opacity(
+                        opacity: isBettingLocked ? 0.65 : 1.0,
+                        child: _buildEightItemGrid(context, state, isBettingLocked),
+                      ),
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                    child: GameCoinControlsBar(
-                      controller: _coinInputController,
-                      currentAmount: state.betInputAmount,
-                      onDecrement: () =>
-                          gameBloc.add(const StepBetCoinEvent(isIncrement: false)),
-                      onIncrement: () =>
-                          gameBloc.add(const StepBetCoinEvent(isIncrement: true)),
-                      onTextChanged: (txt) =>
-                          gameBloc.add(UpdateCustomBetCoinTextEvent(txt)),
-                      onPresetSelected: (val) =>
-                          gameBloc.add(SetPresetBetCoinEvent(val)),
+                    child: IgnorePointer(
+                      ignoring: isBettingLocked,
+                      child: Opacity(
+                        opacity: isBettingLocked ? 0.55 : 1.0,
+                        child: GameCoinControlsBar(
+                          controller: _coinInputController,
+                          currentAmount: state.betInputAmount,
+                          onDecrement: () =>
+                              gameBloc.add(const StepBetCoinEvent(isIncrement: false)),
+                          onIncrement: () =>
+                              gameBloc.add(const StepBetCoinEvent(isIncrement: true)),
+                          onTextChanged: (txt) =>
+                              gameBloc.add(UpdateCustomBetCoinTextEvent(txt)),
+                          onPresetSelected: (val) =>
+                              gameBloc.add(SetPresetBetCoinEvent(val)),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -367,7 +438,11 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
     );
   }
 
-  Widget _buildEightItemGrid(BuildContext context, BucketGameState state) {
+  Widget _buildEightItemGrid(
+    BuildContext context,
+    BucketGameState state,
+    bool isBettingLocked,
+  ) {
     final topRow = kBucketGameItems.sublist(0, 4);
     final bottomRow = kBucketGameItems.sublist(4, 8);
 
@@ -375,13 +450,17 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
       children: [
         Row(
           children: topRow
-              .map((item) => Expanded(child: _buildItemCard(context, state, item)))
+              .map((item) => Expanded(
+                    child: _buildItemCard(context, state, item, isBettingLocked),
+                  ))
               .toList(),
         ),
         const SizedBox(height: 6),
         Row(
           children: bottomRow
-              .map((item) => Expanded(child: _buildItemCard(context, state, item)))
+              .map((item) => Expanded(
+                    child: _buildItemCard(context, state, item, isBettingLocked),
+                  ))
               .toList(),
         ),
       ],
@@ -392,6 +471,7 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
     BuildContext context,
     BucketGameState state,
     BucketGameItem item,
+    bool isBettingLocked,
   ) {
     final myBet = state.userBets[item.id] ?? 0;
     final groupBet = state.groupBetsByItem[item.id] ?? 0;
@@ -402,7 +482,9 @@ class _BucketGameViewContentState extends State<_BucketGameViewContent> {
     final multLabel = GamesControlConfig.formatMultiplier(itemMult);
 
     return GestureDetector(
-      onTap: () => context.read<BucketGameBloc>().add(PlaceBucketBetEvent(item)),
+      onTap: isBettingLocked
+          ? null
+          : () => context.read<BucketGameBloc>().add(PlaceBucketBetEvent(item)),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         margin: const EdgeInsets.symmetric(horizontal: 3),

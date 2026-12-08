@@ -23,6 +23,9 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
   Timer? _soloRevealTimer;
   int? _lastProcessedGroupRound;
   int _tickCounter = 0;
+  final DateTime _initAt = DateTime.now();
+  bool _hasHydratedUserBalance = false;
+  DateTime? _lastAdPromptAt;
 
   SevenUpBloc({required this.repository}) : super(const SevenUpState()) {
     on<InitSevenUpEvent>(_onInit);
@@ -85,6 +88,8 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
       DiceRollOutcome(die1: 2, die2: 3), // 5 (2~6)
     ];
 
+    _hasHydratedUserBalance = event.initialUserCoinBalance > 0;
+
     emit(state.copyWith(
       isGroupMode: isGroup,
       isPartyLockedRoom: event.partyRoomId != null,
@@ -94,6 +99,7 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
       rollHistory: initialHistory,
       elapsedSeconds: 0,
       speedMultiplier: 1.0,
+      totalPoolCount: 0,
       clearRoundResultBanner: true,
     ));
 
@@ -111,6 +117,7 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
     SyncSevenUpUserBalanceEvent event,
     Emitter<SevenUpState> emit,
   ) {
+    _hasHydratedUserBalance = true;
     emit(state.copyWith(syncedUserCoinBalance: event.coinBalance));
   }
 
@@ -134,7 +141,7 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
       clearRoundResultBanner: true,
       isRevealing: false,
       clearGroupWinners: true,
-      totalPoolCount: event.isGroupMode ? 156400 : 131251,
+      totalPoolCount: 0,
       elapsedSeconds: 0,
       speedMultiplier: 1.0,
     ));
@@ -163,6 +170,7 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
       clearRevealedOutcome: true,
       clearRoundResultBanner: true,
       clearGroupWinners: true,
+      totalPoolCount: 0,
     ));
 
     _subscribeRoom(event.roomId);
@@ -205,11 +213,7 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
     } else {
       if (state.isRevealing) return;
       final nextElapsed = state.elapsedSeconds + 1;
-      int nextPool = state.totalPoolCount;
-
-      if (nextElapsed < state.configuredBetLockSeconds && nextElapsed % 2 == 0) {
-        nextPool += _random.nextInt(900) + 250;
-      }
+      final int nextPool = state.totalPoolCount;
 
       if (nextElapsed >= _roundSeconds) {
         final outcome = DiceRollOutcome(
@@ -254,7 +258,7 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
       clearRoundResultBanner: true,
       didWinLastRound: false,
       userBets: const {},
-      totalPoolCount: 128000 + _random.nextInt(15000),
+      totalPoolCount: 0,
     ));
   }
 
@@ -277,7 +281,7 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
         didWinLastRound: false,
         isRevealing: false,
         clearGroupWinners: true,
-        totalPoolCount: 145000 + (currentRound % 9) * 3200,
+        totalPoolCount: 0,
       ));
     }
 
@@ -287,7 +291,8 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
       var updatedActivity = List<GroupBetRecord>.from(state.recentGroupActivity);
       var updatedPool = state.totalPoolCount;
 
-      if (elapsed < state.configuredBetLockSeconds &&
+      if ((_roundSeconds - elapsed) > 5 &&
+          elapsed < state.configuredBetLockSeconds &&
           elapsed % 2 == 0 &&
           state.groupRoomId.startsWith('royal_group')) {
         final simulated = _generateSimulatedGroupBet();
@@ -446,8 +451,12 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
       );
     }
 
-    if (!wonRound && totalMyBet > 0 && currentFinalBalance < 10) {
-      add(const FetchSevenUpRewardedAdsEvent(openDialogAfterFetch: true));
+    if (!wonRound &&
+        totalMyBet > 0 &&
+        currentFinalBalance < 10 &&
+        state.rewardedAdsConfig.adsEnabled &&
+        state.rewardedAdsConfig.activeAds.isNotEmpty) {
+      _triggerRewardedAdFetchIfDebounced();
     }
   }
 
@@ -493,7 +502,19 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
         : state.syncedUserCoinBalance;
 
     if (availableBalance <= 0 || availableBalance < betAmount) {
-      add(const FetchSevenUpRewardedAdsEvent(openDialogAfterFetch: true));
+      if (!isGuest &&
+          !_hasHydratedUserBalance &&
+          availableBalance == 0 &&
+          DateTime.now().difference(_initAt) <
+              const Duration(milliseconds: 1200)) {
+        emit(state.copyWith(
+          uiFeedbackMessage: 'Syncing coin balance, please try again...',
+          uiFeedbackNeedsAdRefill: false,
+          uiFeedbackTick: state.uiFeedbackTick + 1,
+        ));
+        return;
+      }
+      _triggerRewardedAdFetchIfDebounced();
       return;
     }
 
@@ -616,16 +637,50 @@ class SevenUpBloc extends Bloc<SevenUpEvent, SevenUpState> {
     ));
   }
 
+  void _triggerRewardedAdFetchIfDebounced() {
+    if (state.isLoadingAds) return;
+    final now = DateTime.now();
+    if (_lastAdPromptAt != null &&
+        now.difference(_lastAdPromptAt!) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastAdPromptAt = now;
+    add(const FetchSevenUpRewardedAdsEvent(openDialogAfterFetch: true));
+  }
+
   Future<void> _onFetchRewardedAds(
     FetchSevenUpRewardedAdsEvent event,
     Emitter<SevenUpState> emit,
   ) async {
+    if (state.isLoadingAds) return;
     emit(state.copyWith(isLoadingAds: true));
     final config = await repository.fetchActiveRewardedAds();
+    if (isClosed) return;
+
+    final canOpenDialog = event.openDialogAfterFetch &&
+        config.adsEnabled &&
+        config.activeAds.isNotEmpty;
+
+    if (event.openDialogAfterFetch && !canOpenDialog) {
+      emit(state.copyWith(
+        rewardedAdsConfig: config,
+        isLoadingAds: false,
+        uiFeedbackMessage:
+            'No rewarded ads available right now. Please visit Wallet to recharge.',
+        uiFeedbackNeedsAdRefill: true,
+        uiFeedbackTick: state.uiFeedbackTick + 1,
+      ));
+      return;
+    }
+
+    if (canOpenDialog) {
+      _lastAdPromptAt = DateTime.now();
+    }
+
     emit(state.copyWith(
       rewardedAdsConfig: config,
       isLoadingAds: false,
-      openWatchAdModalTick: event.openDialogAfterFetch
+      openWatchAdModalTick: canOpenDialog
           ? state.openWatchAdModalTick + 1
           : state.openWatchAdModalTick,
     ));

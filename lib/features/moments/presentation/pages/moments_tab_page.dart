@@ -101,7 +101,7 @@ class _MomentsTabPageState extends State<MomentsTabPage> {
                   'Create Moment Post',
                   style: TextStyle(fontWeight: FontWeight.w800),
                 ),
-                subtitle: const Text('Post photos & text status with your ID (No video)'),
+                subtitle: const Text('Share photos & status updates with your followers'),
                 onTap: () {
                   Navigator.pop(ctx);
                   _openCreateMoment(context);
@@ -114,10 +114,10 @@ class _MomentsTabPageState extends State<MomentsTabPage> {
                       color: AppColors.primaryGreen),
                 ),
                 title: const Text(
-                  'My Social Profile & ID',
+                  'My Social Profile',
                   style: TextStyle(fontWeight: FontWeight.w800),
                 ),
-                subtitle: const Text('Manage bio, avatar, user ID, posts & photos'),
+                subtitle: const Text('View & edit your bio, avatar, user ID, posts & photos'),
                 onTap: () {
                   Navigator.pop(ctx);
                   _openMySocialProfile(context);
@@ -409,6 +409,7 @@ class _MomentsTabPageState extends State<MomentsTabPage> {
                 ? null
                 : FloatingActionButton(
                     heroTag: 'moments_fab',
+                    tooltip: 'Create Moment Post',
                     onPressed: () => _showFabActions(context),
                     backgroundColor: AppColors.accentOrange,
                     elevation: 6,

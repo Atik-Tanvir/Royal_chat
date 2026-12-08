@@ -44,11 +44,11 @@ class MetaTrackingService {
         if (country != null && country.isNotEmpty) 'country': country,
       },
       'customData': {
-        if (value != null) 'value': value,
+        'value': ?value,
         'currency': currency,
         if (contentName != null && contentName.isNotEmpty) 'contentName': contentName,
         if (contentIds != null && contentIds.isNotEmpty) 'contentIds': contentIds,
-        if (numItems != null) 'numItems': numItems,
+        'numItems': ?numItems,
       },
     };
 

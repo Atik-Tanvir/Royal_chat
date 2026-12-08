@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
+import '../../domain/entities/moment_post.dart';
 
-enum SharePostTarget { repostFeed, shareToStory, copyLink }
+enum SharePostTarget { repostFeed, shareToStory, shareToChat, copyLink }
 
 abstract class MomentsEvent extends Equatable {
   const MomentsEvent();
@@ -61,15 +62,25 @@ class SharePostEvent extends MomentsEvent {
   final String postId;
   final SharePostTarget target;
   final String? note;
+  final MomentPost? fallbackPost;
+  final String? targetChatName;
 
   const SharePostEvent({
     required this.postId,
     required this.target,
     this.note,
+    this.fallbackPost,
+    this.targetChatName,
   });
 
   @override
-  List<Object?> get props => [postId, target, note];
+  List<Object?> get props => [
+        postId,
+        target,
+        note,
+        fallbackPost,
+        targetChatName,
+      ];
 }
 
 class LoadCommentsEvent extends MomentsEvent {
@@ -173,6 +184,7 @@ class UpdateMySocialProfileEvent extends MomentsEvent {
   final String avatarUrl;
   final int coverGradientIndex;
   final String? coverImageUrl;
+  final String? countryFlag;
 
   const UpdateMySocialProfileEvent({
     required this.nickname,
@@ -182,6 +194,7 @@ class UpdateMySocialProfileEvent extends MomentsEvent {
     required this.avatarUrl,
     this.coverGradientIndex = 0,
     this.coverImageUrl,
+    this.countryFlag,
   });
 
   @override
@@ -193,6 +206,7 @@ class UpdateMySocialProfileEvent extends MomentsEvent {
         avatarUrl,
         coverGradientIndex,
         coverImageUrl,
+        countryFlag,
       ];
 }
 

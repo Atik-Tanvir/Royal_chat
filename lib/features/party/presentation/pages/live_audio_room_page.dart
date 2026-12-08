@@ -12,6 +12,7 @@ import '../widgets/ludo_game_drawer.dart';
 import '../widgets/lucky_race_game_drawer.dart';
 import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
 import '../widgets/user_profile_popover.dart';
+import '../../../leaderboard/presentation/pages/leaderboard_page.dart';
 import '../../../profile/presentation/pages/coins_wallet_page.dart';
 import '../../../chat/presentation/pages/conversation_page.dart';
 import '../../../chat/domain/entities/chat_item.dart';
@@ -78,6 +79,18 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
 
   final List<Map<String, String>> _messages = [];
   final TextEditingController _msgController = TextEditingController();
+  final ScrollController _chatScrollController = ScrollController();
+
+  // Gemgala Room Gift Pot & Per-Seat Coin Counters
+  late double _roomGiftPot;
+  final Map<int, double> _seatGiftTotals = {};
+
+  // Lower Split Overlay State
+  int _chatTabIndex = 0; // 0 = All, 1 = Chat
+  int _unreadMessagesCount = 0;
+  bool _showWelcomeNotice = true;
+  int _bettingCountdown = 26;
+  Timer? _bettingTimer;
 
   String get _hostUserId {
     if (_seats.isNotEmpty) {
@@ -140,6 +153,20 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       'text': 'Welcome to ${widget.room.title}! Live WebRTC audio connected.',
     });
 
+    _roomGiftPot = (widget.room.onlineCount * 100).toDouble();
+    for (int i = 0; i < 8; i++) {
+      _seatGiftTotals[i] =
+          i == 0 ? (widget.room.onlineCount * 100).toDouble() : 0.0;
+    }
+
+    _chatScrollController.addListener(_onChatScroll);
+    _bettingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        _bettingCountdown = _bettingCountdown > 1 ? _bettingCountdown - 1 : 30;
+      });
+    });
+
     if (widget.initialVideoMode) {
       _isVideoLiveMode = true;
       _startVideoLiveTimer();
@@ -180,6 +207,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       case 'Lucky Race':
         LuckyRaceGameDrawer.show(
           context,
+          playerCount: widget.room.onlineCount,
           onRechargeTap: _openCoinsWallet,
         );
         break;
@@ -189,6 +217,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           roomId: widget.room.id,
           roomName: widget.room.title,
           initialGameIndex: 0,
+          roomPlayerCount: widget.room.onlineCount,
         );
         break;
       case 'Color Spin':
@@ -197,6 +226,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           roomId: widget.room.id,
           roomName: widget.room.title,
           initialGameIndex: 1,
+          roomPlayerCount: widget.room.onlineCount,
         );
         break;
       case '7 Up 7 Down':
@@ -205,6 +235,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           roomId: widget.room.id,
           roomName: widget.room.title,
           initialGameIndex: 2,
+          roomPlayerCount: widget.room.onlineCount,
         );
         break;
       case 'Balloon Sky':
@@ -213,6 +244,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
           roomId: widget.room.id,
           roomName: widget.room.title,
           initialGameIndex: 3,
+          roomPlayerCount: widget.room.onlineCount,
         );
         break;
     }
@@ -316,7 +348,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               final text = payload['text']?.toString() ?? '';
               if (text.isNotEmpty) {
                 setState(() {
-                  _messages.add({'sender': sender, 'text': text});
+                  _appendMessage(sender, text);
                 });
               }
             },
@@ -325,6 +357,11 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
             event: 'gift',
             callback: (payload) {
               if (!mounted) return;
+              final senderId = payload['senderId']?.toString() ?? '';
+              if (senderId.isNotEmpty &&
+                  senderId == AuthSessionManager.currentUserId) {
+                return;
+              }
               final sender = payload['sender']?.toString() ?? 'User';
               final giftName = payload['giftName']?.toString() ?? 'Gift';
               final giftIcon = payload['giftIcon']?.toString() ?? '🎁';
@@ -339,10 +376,11 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                 '✨ $sender gifted $giftIcon $giftName $recipientSummary! (+$cost Charm)',
               );
               setState(() {
-                _messages.add({
-                  'sender': '👑 $sender',
-                  'text': 'sent $giftIcon $giftName $recipientSummary',
-                });
+                _appendMessage(
+                  '👑 $sender',
+                  'sent $giftIcon $giftName $recipientSummary',
+                );
+                _creditGiftTotals(cost, recipientIds);
               });
 
               // Refresh profile if current user is host or one of the recipients
@@ -370,10 +408,10 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                   'userId': uid,
                   'avatar': avatar,
                 };
-                _messages.add({
-                  'sender': '📢 Request',
-                  'text': '$user requested Mic Seat ${sIdx + 1}',
-                });
+                _appendMessage(
+                  '📢 Request',
+                  '$user requested Mic Seat ${sIdx + 1}',
+                );
               });
             },
           )
@@ -405,10 +443,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               final type = payload['type']?.toString() ?? 'Co-Host';
               _displayGiftBanner('📡 $user requested $type from Host!');
               setState(() {
-                _messages.add({
-                  'sender': '📡 Live Request',
-                  'text': '$user requested $type',
-                });
+                _appendMessage('📡 Live Request', '$user requested $type');
               });
             },
           )
@@ -420,10 +455,10 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               final game = payload['game']?.toString() ?? 'Game';
               _displayGiftBanner('🎮 $sender invited everyone to $game!');
               setState(() {
-                _messages.add({
-                  'sender': '🎮 Challenge',
-                  'text': '$sender invites all to $game! Tap Game icon to play!',
-                });
+                _appendMessage(
+                  '🎮 Challenge',
+                  '$sender invites all to $game! Tap Game icon to play!',
+                );
               });
             },
           )
@@ -621,9 +656,66 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       _roomChannel = null;
     }
     _msgController.dispose();
+    _chatScrollController.removeListener(_onChatScroll);
+    _chatScrollController.dispose();
+    _bettingTimer?.cancel();
     _giftBannerTimer?.cancel();
     _pkTimer?.cancel();
     super.dispose();
+  }
+
+  void _onChatScroll() {
+    if (_chatScrollController.hasClients &&
+        _chatScrollController.offset <= 12 &&
+        _unreadMessagesCount > 0) {
+      setState(() => _unreadMessagesCount = 0);
+    }
+  }
+
+  void _appendMessage(String sender, String text) {
+    final isScrolledUp =
+        _chatScrollController.hasClients && _chatScrollController.offset > 24;
+    _messages.add({'sender': sender, 'text': text});
+    if (isScrolledUp) {
+      _unreadMessagesCount++;
+    }
+  }
+
+  void _creditGiftTotals(int cost, List<String> recipientIds) {
+    if (cost <= 0) return;
+    _roomGiftPot += cost;
+    if (recipientIds.isEmpty) {
+      _seatGiftTotals[0] = (_seatGiftTotals[0] ?? 0) + cost;
+      return;
+    }
+    final perRecipient = cost / recipientIds.length;
+    for (final rid in recipientIds) {
+      int matchedIdx = -1;
+      for (int i = 0; i < _seats.length; i++) {
+        if (_seats[i]['userId']?.toString() == rid) {
+          matchedIdx = i;
+          break;
+        }
+      }
+      if (matchedIdx == -1 &&
+          (rid == _hostUserId || rid.startsWith('host_'))) {
+        matchedIdx = 0;
+      }
+      if (matchedIdx != -1) {
+        _seatGiftTotals[matchedIdx] =
+            (_seatGiftTotals[matchedIdx] ?? 0) + perRecipient;
+      }
+    }
+  }
+
+  String _formatCompactCount(double value) {
+    if (value >= 1000000) {
+      return '${(value / 1000000).toStringAsFixed(2)}M';
+    }
+    if (value >= 1000) {
+      return '${(value / 1000).toStringAsFixed(value >= 10000 ? 1 : 2)}K';
+    }
+    return value.round().toString();
   }
 
   Future<void> _takeSeat(int index) async {
@@ -800,7 +892,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     final myName = profile.nickname.isNotEmpty ? profile.nickname : 'Me';
 
     setState(() {
-      _messages.add({'sender': myName, 'text': trimmed});
+      _appendMessage(myName, trimmed);
       _msgController.clear();
     });
 
@@ -876,7 +968,13 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     List<Map<String, String>> recipients,
   ) async {
     final currentUserId = AuthSessionManager.currentUserId;
-    if (currentUserId == null || recipients.isEmpty) return;
+    if (currentUserId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in to send gifts!')),
+      );
+      return;
+    }
+    if (recipients.isEmpty) return;
 
     final profile = context.read<ProfileBloc>().state.profile;
     if (profile.coinBalance < cost) {
@@ -907,10 +1005,11 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
 
     _displayGiftBanner('✨ You gifted $icon $giftName $recipientSummary! (+$cost Charm)');
     setState(() {
-      _messages.add({
-        'sender': '👑 $senderName',
-        'text': 'sent $icon $giftName $recipientSummary',
-      });
+      _appendMessage('👑 $senderName', 'sent $icon $giftName $recipientSummary');
+      _creditGiftTotals(
+        cost,
+        recipients.map((r) => r['id'] ?? '').toList(),
+      );
     });
 
     try {
@@ -983,6 +1082,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       _roomChannel?.sendBroadcastMessage(
         event: 'gift',
         payload: {
+          'senderId': currentUserId,
           'sender': senderName,
           'giftName': giftName,
           'giftIcon': icon,
@@ -1447,6 +1547,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                     roomId: widget.room.id,
                     roomName: widget.room.title,
                     initialGameIndex: 0,
+                    roomPlayerCount: widget.room.onlineCount,
                   );
                 },
               ),
@@ -1468,6 +1569,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                     roomId: widget.room.id,
                     roomName: widget.room.title,
                     initialGameIndex: 1,
+                    roomPlayerCount: widget.room.onlineCount,
                   );
                 },
               ),
@@ -1489,6 +1591,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                     roomId: widget.room.id,
                     roomName: widget.room.title,
                     initialGameIndex: 2,
+                    roomPlayerCount: widget.room.onlineCount,
                   );
                 },
               ),
@@ -1510,6 +1613,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                     roomId: widget.room.id,
                     roomName: widget.room.title,
                     initialGameIndex: 3,
+                    roomPlayerCount: widget.room.onlineCount,
                   );
                 },
               ),
@@ -1528,6 +1632,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                   Navigator.pop(ctx);
                   LuckyRaceGameDrawer.show(
                     context,
+                    playerCount: widget.room.onlineCount,
                     onRechargeTap: () {
                       Navigator.push(
                         context,
@@ -1594,6 +1699,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
       context,
       roomId: widget.room.id,
       roomName: widget.room.title,
+      roomPlayerCount: widget.room.onlineCount,
     );
   }
 
@@ -1601,204 +1707,13 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     if (_isVideoLiveMode) {
       return _buildVideoLiveStage();
     }
-    return _buildAudioLiveStage();
-  }
-
-  Widget _buildAudioLiveStage() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: AppColors.gemEmerald.withValues(alpha: 0.35),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.gemEmerald.withValues(alpha: 0.1),
-            blurRadius: 10,
-            spreadRadius: 1,
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          AnimatedBuilder(
-            animation: _pulseController,
-            builder: (context, child) {
-              return Container(
-                padding: const EdgeInsets.all(2.5),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: SweepGradient(
-                    colors: const [
-                      AppColors.gemEmerald,
-                      AppColors.goldCoin,
-                      Colors.cyanAccent,
-                      AppColors.gemEmerald,
-                    ],
-                    transform: GradientRotation(_pulseController.value * 6.28),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.gemEmerald.withValues(alpha: 0.4 * _pulseController.value),
-                      blurRadius: 8 * _pulseController.value,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-                child: CustomAvatar(
-                  imageUrl: widget.room.hostAvatar,
-                  radius: 20,
-                  hasVipFrame: true,
-                ),
-              );
-            },
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        widget.room.hostName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: AppColors.goldCoin,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Text(
-                        'HOST',
-                        style: TextStyle(
-                          color: Colors.black,
-                          fontSize: 8,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    AnimatedBuilder(
-                      animation: _pulseController,
-                      builder: (context, child) {
-                        return Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.redAccent.withValues(
-                              alpha: 0.5 + 0.5 * _pulseController.value,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.redAccent.withValues(alpha: 0.6),
-                                blurRadius: 4,
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(width: 5),
-                    const Text(
-                      'LIVE ON-AIR',
-                      style: TextStyle(
-                        color: Color(0xFF00E676),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    AnimatedBuilder(
-                      animation: _waveController,
-                      builder: (context, child) {
-                        final val = _waveController.value;
-                        return Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildEqBar(8 + val * 10, AppColors.gemEmerald),
-                            const SizedBox(width: 2),
-                            _buildEqBar(5 + (1 - val) * 12, AppColors.gemCyan),
-                            const SizedBox(width: 2),
-                            _buildEqBar(12 + val * 8, AppColors.goldCoin),
-                            const SizedBox(width: 2),
-                            _buildEqBar(7 + (1 - val) * 12, AppColors.gemEmerald),
-                            const SizedBox(width: 2),
-                            _buildEqBar(10 + val * 6, AppColors.accentOrange),
-                          ],
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          GestureDetector(
-            onTap: () {
-              setState(() => _isVideoLiveMode = true);
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF8B5CF6), Color(0xFF3B82F6)],
-                ),
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.purple.withValues(alpha: 0.3),
-                    blurRadius: 6,
-                  ),
-                ],
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.videocam_rounded, color: Colors.white, size: 14),
-                  SizedBox(width: 4),
-                  Text(
-                    'Watch Video',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return const SizedBox.shrink();
   }
 
   Widget _buildVideoLiveStage() {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      height: 180,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      height: 145,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         gradient: const RadialGradient(
@@ -1989,41 +1904,65 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF072C22),
-      body: Stack(
-        children: [
-          // Background atmospheric glow
-          Positioned(
-            top: -100,
-            left: -50,
-            child: Container(
-              width: 300,
-              height: 300,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primaryGreen.withValues(alpha: 0.3),
+      backgroundColor: const Color(0xFF041A16),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF073128),
+              Color(0xFF05211C),
+              Color(0xFF031411),
+            ],
+          ),
+        ),
+        child: Stack(
+          children: [
+            // Atmospheric moonlight & emerald balcony glow
+            Positioned(
+              top: -90,
+              left: -60,
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.gemEmerald.withValues(alpha: 0.14),
+                ),
               ),
             ),
-          ),
-
-          SafeArea(
-            child: Column(
-              children: [
-                _buildHeader(),
-                if (_isPkBattleActive || widget.room.category == 'PK') _buildPkBattleBar(),
-                _buildLiveStage(),
-                const SizedBox(height: 4),
-                _buildSeatsGrid(),
-                if (_incomingSeatRequest != null && _isHost) _buildIncomingRequestBanner(),
-                if (_isHost) _buildHostQuickToolsBar(),
-                const Spacer(),
-                if (_activeGiftBanner != null) _buildGiftBanner(),
-                _buildChatArea(),
-                _buildBottomControls(),
-              ],
+            Positioned(
+              top: 120,
+              right: -70,
+              child: Container(
+                width: 220,
+                height: 220,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.gemCyan.withValues(alpha: 0.08),
+                ),
+              ),
             ),
-          ),
-        ],
+
+            SafeArea(
+              child: Column(
+                children: [
+                  _buildHeader(),
+                  if (_isPkBattleActive || widget.room.category == 'PK')
+                    _buildPkBattleBar(),
+                  _buildLiveStage(),
+                  _buildSeatsGrid(),
+                  if (_incomingSeatRequest != null && _isHost)
+                    _buildIncomingRequestBanner(),
+                  if (_activeGiftBanner != null) _buildGiftBanner(),
+                  Expanded(child: _buildLowerSplitOverlay()),
+                  _buildBottomControls(),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2112,111 +2051,869 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     );
   }
 
-  Widget _buildHostQuickToolsBar() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D281E).withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.primaryGreen.withValues(alpha: 0.4), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.4),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+  void _toggleFollowHost() {
+    if (!_isFollowing) {
+      setState(() => _isFollowing = true);
+      _sendMessage('❤️ followed Host ${widget.room.hostName}!');
+      _displayGiftBanner('❤️ You are now following ${widget.room.hostName}!');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.favorite, color: Colors.pinkAccent, size: 20),
+              const SizedBox(width: 8),
+              Flexible(child: Text('You followed ${widget.room.hostName}! 💖')),
+            ],
           ),
-        ],
+          backgroundColor: AppColors.primaryGreen,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } else {
+      setState(() => _isFollowing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('You unfollowed ${widget.room.hostName}.'),
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    }
+  }
+
+  void _shareRoomAction() {
+    _sendMessage('🔗 shared "${widget.room.title}" room invite!');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('🔗 Room invite link ready for "${widget.room.title}"!'),
+        backgroundColor: const Color(0xFF0F382A),
+        duration: const Duration(seconds: 2),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
+    );
+  }
+
+  Future<void> _toggleSeatsLock() async {
+    final nextLocked = !_isSeatLocked;
+    setState(() => _isSeatLocked = nextLocked);
+    try {
+      await SupabaseConfig.client
+          .from('room_seats')
+          .update({'is_locked': nextLocked})
+          .eq('room_id', widget.room.id);
+    } catch (_) {}
+    _roomChannel?.sendBroadcastMessage(
+      event: 'seat_lock',
+      payload: {'locked': nextLocked},
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          nextLocked
+              ? '🔒 Seat Lock Active: Listeners must request Host permission to mic!'
+              : '🔓 Seats Unlocked: Listeners can now hop onto free mic seats!',
+        ),
+        backgroundColor: const Color(0xFF0F382A),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    final categoryLabel =
+        widget.room.category.isNotEmpty ? widget.room.category : 'Party';
+    final contributorAvatars = <String?>[
+      widget.room.hostAvatar,
+      ..._seats.skip(1).map((s) => s['avatar'] as String?).where((a) => a != null),
+    ].take(3).toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 6, 8, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // 1. PK Duel Toggle
-          _buildHostToolItem(
-            icon: Icons.sports_mma_rounded,
-            label: _isPkBattleActive ? 'End PK' : '⚔️ PK Duel',
-            color: _isPkBattleActive ? Colors.redAccent : const Color(0xFFFF5252),
-            onTap: _togglePkBattle,
-          ),
-          // 2. Start Game
-          _buildHostToolItem(
-            icon: Icons.sports_esports_rounded,
-            label: '🎮 Play Game',
-            color: const Color(0xFF8B5CF6),
-            onTap: _showGameOptionsModal,
-          ),
-          // 3. Audio/Video Mode
-          _buildHostToolItem(
-            icon: Icons.videocam_rounded,
-            label: _isVideoLiveMode ? '🎙️ Audio Live' : '📹 Video Live',
-            color: const Color(0xFF06B6D4),
-            onTap: () => _setVideoLiveMode(!_isVideoLiveMode),
-          ),
-          // 4. Lock/Unlock Seats
-          _buildHostToolItem(
-            icon: _isSeatLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
-            label: _isSeatLocked ? '🔓 Unlock Seats' : '🔒 Seat Lock',
-            color: AppColors.goldCoin,
-            onTap: () async {
-              final nextLocked = !_isSeatLocked;
-              setState(() => _isSeatLocked = nextLocked);
-              try {
-                await SupabaseConfig.client
-                    .from('room_seats')
-                    .update({'is_locked': nextLocked})
-                    .eq('room_id', widget.room.id);
-              } catch (_) {}
-              _roomChannel?.sendBroadcastMessage(
-                event: 'seat_lock',
-                payload: {'locked': nextLocked},
-              );
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(nextLocked
-                      ? '🔒 Seat Lock Active: Listeners must request Host permission to mic!'
-                      : '🔓 Seats Unlocked: Listeners can now hop onto free mic seats!'),
-                  backgroundColor: const Color(0xFF0F382A),
-                  duration: const Duration(seconds: 2),
+          // Top Header Row
+          Row(
+            children: [
+              GestureDetector(
+                onTap: () => _onTapSeat(0),
+                child: CustomAvatar(
+                  imageUrl: widget.room.hostAvatar,
+                  radius: 17,
+                  hasVipFrame: true,
                 ),
-              );
-            },
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.room.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.sports_esports_rounded,
+                                color: AppColors.goldCoin,
+                                size: 10,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                categoryLabel,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              if (_isHost)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppColors.goldCoin, Color(0xFFD97706)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    '👑 Host',
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 10,
+                    ),
+                  ),
+                )
+              else
+                GestureDetector(
+                  onTap: _toggleFollowHost,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: _isFollowing
+                          ? AppColors.gemEmerald.withValues(alpha: 0.3)
+                          : const Color(0xFF00E676),
+                      shape: BoxShape.circle,
+                      border: _isFollowing
+                          ? Border.all(color: AppColors.gemEmerald, width: 1.2)
+                          : null,
+                    ),
+                    child: Icon(
+                      _isFollowing ? Icons.check_rounded : Icons.add_rounded,
+                      color: _isFollowing ? Colors.white : Colors.black,
+                      size: 16,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 6),
+              // Mini top-contributor avatars
+              SizedBox(
+                width: (contributorAvatars.length * 13.0 + 10).clamp(24.0, 46.0),
+                height: 22,
+                child: Stack(
+                  children: [
+                    for (int i = 0; i < contributorAvatars.length; i++)
+                      Positioned(
+                        left: i * 12.0,
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: i == 0
+                                  ? AppColors.goldCoin
+                                  : Colors.white70,
+                              width: 1,
+                            ),
+                          ),
+                          child: ClipOval(
+                            child: CustomAvatar(
+                              imageUrl: contributorAvatars[i],
+                              radius: 9,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 5),
+              // Viewer count badge
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.people_alt_rounded,
+                      color: Colors.white70,
+                      size: 11,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      '${widget.room.onlineCount}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              // Share / Expand button
+              GestureDetector(
+                onTap: _shareRoomAction,
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.ios_share_rounded,
+                    color: Colors.white70,
+                    size: 15,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              // Close button
+              GestureDetector(
+                onTap: () => Navigator.pop(context),
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    color: Colors.white,
+                    size: 17,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          // Second Header Row: Sound status + Welcome pill + Room Gift Pot pill + Host PK/Video indicator
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                // Sound / WebRTC Live status pill
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (_isAudioConnected
+                              ? AppColors.gemEmerald
+                              : (_isConnectingAudio
+                                  ? Colors.amber
+                                  : Colors.white24))
+                          .withValues(alpha: 0.5),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.volume_up_rounded,
+                        size: 12,
+                        color: _isAudioConnected
+                            ? AppColors.gemEmerald
+                            : (_isConnectingAudio ? Colors.amber : Colors.white60),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _isAudioConnected
+                            ? 'WebRTC Live'
+                            : (_isConnectingAudio ? 'Connecting...' : 'LiveKit'),
+                        style: TextStyle(
+                          color: _isAudioConnected
+                              ? AppColors.gemEmerald
+                              : (_isConnectingAudio
+                                  ? Colors.amber
+                                  : Colors.white70),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // Welcome pill
+                GestureDetector(
+                  onTap: () =>
+                      setState(() => _showWelcomeNotice = !_showWelcomeNotice),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Welcome',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: Colors.white70,
+                          size: 13,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // Room Gift Pot pill
+                GestureDetector(
+                  onTap: () => _showGiftModal(),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.goldCoin.withValues(alpha: 0.35),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('🎁', style: TextStyle(fontSize: 10)),
+                        const SizedBox(width: 4),
+                        Text(
+                          _formatCompactCount(_roomGiftPot),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: AppColors.gemEmerald,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_isVideoLiveMode || _isPkBattleActive) ...[
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: _isHost ? _showRoomToolsModal : null,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (_isPkBattleActive
+                                ? Colors.redAccent
+                                : const Color(0xFF3B82F6))
+                            .withValues(alpha: 0.28),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _isPkBattleActive
+                              ? Colors.redAccent
+                              : const Color(0xFF60A5FA),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        _isPkBattleActive
+                            ? '⚔️ PK ${_formatVideoDuration(_pkSecondsLeft)}'
+                            : '📹 LIVE ${_formatVideoDuration(_videoLiveSeconds)}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildHostToolItem({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.2),
-                shape: BoxShape.circle,
-                border: Border.all(color: color.withValues(alpha: 0.6), width: 1),
+  void _onTapSeat(int index) {
+    final seat = _seats[index];
+    final bool isOccupied = seat['avatar'] != null;
+    final currentUserId = AuthSessionManager.currentUserId;
+    final isMySeat = index == _mySeatIndex ||
+        (currentUserId != null &&
+            seat['userId'] != null &&
+            seat['userId'] == currentUserId);
+
+    if (isMySeat) {
+      _showMySeatOptions(index);
+    } else if (isOccupied) {
+      final targetUid = seat['userId']?.toString() ?? '';
+      UserProfilePopover.show(
+        context,
+        targetUserId: targetUid,
+        username: seat['name'] ?? 'User',
+        avatarUrl: seat['avatar'] as String?,
+        countryFlag: '🇧🇩',
+        countryName: 'Bangladesh',
+        gender: index % 2 == 0 ? '♀' : '♂',
+        age: 19 + index,
+        wealthLevel: (seat['isHost'] as bool) ? 5 : 2,
+        charmLevel: (seat['isHost'] as bool) ? 6 : 3,
+        onSendGift: () {
+          Navigator.pop(context);
+          _showGiftModal(
+            preselectedRecipientId: targetUid.isNotEmpty ? targetUid : null,
+          );
+        },
+        onMention: () {
+          Navigator.pop(context);
+          setState(() {
+            _msgController.text = '@${seat['name']} ';
+          });
+        },
+        onChat: () {
+          Navigator.pop(context);
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ConversationPage(
+                chat: ChatItem(
+                  id: targetUid.isNotEmpty ? 'dm_$targetUid' : 'dm_user_sadia',
+                  title: seat['name'] ?? 'User',
+                  subtitle: 'Hey! Nice meeting you in ${widget.room.title}',
+                  timestamp: 'Just now',
+                  unreadCount: 0,
+                  type: ChatType.direct,
+                  avatarUrl: seat['avatar'] as String?,
+                ),
               ),
-              child: Icon(icon, color: color, size: 16),
             ),
-            const SizedBox(height: 3),
+          );
+        },
+      );
+    } else {
+      if (_isSeatLocked && !_isHost) {
+        _sendSeatRequest(index);
+      } else if (_pendingSeatRequestIndex == index) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Your seat request is pending host approval ⏳'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      } else {
+        _promptSeatOptions(index);
+      }
+    }
+  }
+
+  Widget _buildSeatsGrid() {
+    int firstEmptySeat = 1;
+    for (int i = 1; i < _seats.length; i++) {
+      if (_seats[i]['avatar'] == null) {
+        firstEmptySeat = i;
+        break;
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Top Featured Row: Large Host Seat (left) + Seats 1 & 2 / Join (right)
+          SizedBox(
+            height: 152,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Host Seat (seat[0])
+                Expanded(
+                  flex: 5,
+                  child: _buildHostFeaturedCard(),
+                ),
+                const SizedBox(width: 8),
+                // Featured Seats 1 & 2 + Join Stage card
+                Expanded(
+                  flex: 6,
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Expanded(child: _buildFeaturedSideSeatCard(1)),
+                            const SizedBox(width: 6),
+                            Expanded(child: _buildFeaturedSideSeatCard(2)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _buildQuickJoinStageCard(firstEmptySeat),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          // Compact 5-column lower row for seats[3..7]
+          Row(
+            children: [
+              for (int i = 3; i < 8; i++)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: _buildCompactSeatTile(i),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHostFeaturedCard() {
+    final seat = _seats[0];
+    final bool isSpeaking = seat['isSpeaking'] as bool;
+    final bool isMuted = seat['isMuted'] as bool;
+    final double score = _seatGiftTotals[0] ?? 0;
+
+    return GestureDetector(
+      onTap: () => _onTapSeat(0),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.28),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: AppColors.goldCoin.withValues(alpha: 0.35),
+            width: 1,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '🎁 ${_formatCompactCount(score)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.goldCoin,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.home_rounded, color: Colors.black, size: 9),
+                      SizedBox(width: 2),
+                      Text(
+                        'HOST',
+                        style: TextStyle(
+                          color: Colors.black,
+                          fontSize: 8,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                if (isSpeaking)
+                  Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.gemEmerald, width: 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.gemEmerald.withValues(alpha: 0.55),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                  ),
+                CustomAvatar(
+                  imageUrl: seat['avatar'] as String?,
+                  radius: 28,
+                  hasVipFrame: true,
+                ),
+                Positioned(
+                  bottom: 0,
+                  right: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: isMuted ? Colors.black87 : const Color(0xFF00C853),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 1),
+                    ),
+                    child: Icon(
+                      isMuted ? Icons.mic_off : Icons.mic,
+                      size: 10,
+                      color: isMuted ? Colors.redAccent : Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isMuted ? Colors.redAccent : const Color(0xFF00E676),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    seat['name']?.toString() ?? widget.room.hostName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFeaturedSideSeatCard(int index) {
+    final seat = _seats[index];
+    final bool isOccupied = seat['avatar'] != null;
+    final bool isSpeaking = seat['isSpeaking'] as bool;
+    final bool isMuted = seat['isMuted'] as bool;
+    final double score = _seatGiftTotals[index] ?? 0;
+
+    return GestureDetector(
+      onTap: () => _onTapSeat(index),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.25),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isOccupied
+                ? AppColors.goldCoin.withValues(alpha: 0.35)
+                : Colors.white.withValues(alpha: 0.12),
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Text(
+                    '🎁 ${_formatCompactCount(score)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${index + 1}',
+                  style: const TextStyle(
+                    color: Colors.white54,
+                    fontSize: 9,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                if (isSpeaking)
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.gemEmerald, width: 1.8),
+                    ),
+                  ),
+                if (isOccupied)
+                  CustomAvatar(
+                    imageUrl: seat['avatar'] as String?,
+                    radius: 17,
+                    hasVipFrame: true,
+                  )
+                else if (_pendingSeatRequestIndex == index)
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.accentOrange.withValues(alpha: 0.2),
+                      border: Border.all(color: AppColors.goldCoin, width: 1.5),
+                    ),
+                    child: const Icon(
+                      Icons.hourglass_top_rounded,
+                      color: AppColors.goldCoin,
+                      size: 16,
+                    ),
+                  )
+                else
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.1),
+                      border: Border.all(
+                        color: AppColors.goldCoin.withValues(alpha: 0.4),
+                        width: 1.2,
+                      ),
+                    ),
+                    child: const Icon(Icons.add, color: Colors.white70, size: 17),
+                  ),
+                if (isOccupied)
+                  Positioned(
+                    bottom: -1,
+                    right: -1,
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: isMuted ? Colors.black87 : const Color(0xFF00C853),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isMuted ? Icons.mic_off : Icons.mic,
+                        size: 8.5,
+                        color: isMuted ? Colors.redAccent : Colors.white,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             Text(
-              label,
+              isOccupied
+                  ? (seat['name']?.toString() ?? 'Guest')
+                  : (_pendingSeatRequestIndex == index ? 'Pending' : 'Join'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.9),
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
+                color: isOccupied ? Colors.white : Colors.white60,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -2225,518 +2922,202 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     );
   }
 
-  Widget _buildIncomingRequestBanner() {
-    final req = _incomingSeatRequest;
-    if (req == null) return const SizedBox.shrink();
-
-    final userName = req['user']?.toString() ?? 'Guest';
-    final seatIdx = (req['seatIndex'] as num?)?.toInt() ?? 1;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.goldCoin.withValues(alpha: 0.6), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.4),
-            blurRadius: 6,
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.record_voice_over_rounded, color: AppColors.goldCoin, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '🙋 $userName wants Mic Seat ${seatIdx + 1}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const Text(
-                  'Consent required to join live stage',
-                  style: TextStyle(color: Colors.white60, fontSize: 10),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          // Approve Button
-          InkWell(
-            onTap: () => _approveSeatRequest(req),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: AppColors.gemEmerald,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Text(
-                'Approve',
-                style: TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          // Decline Button
-          InkWell(
-            onTap: () {
-              setState(() => _incomingSeatRequest = null);
-              _sendMessage('❌ Host declined mic seat request');
-            },
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color: Colors.white10,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.close, color: Colors.white70, size: 14),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _approveSeatRequest(Map<String, dynamic> req) {
-    final seatIdx = (req['seatIndex'] as num?)?.toInt() ?? 1;
-    final userName = req['user']?.toString() ?? 'Guest';
-    final userId = req['userId']?.toString() ?? 'guest_${DateTime.now().millisecondsSinceEpoch}';
-    final avatar = req['avatar']?.toString() ?? R2Config.getPublicUrl('avatars/host_tania_royal.jpg');
-
-    setState(() {
-      _incomingSeatRequest = null;
-      if (seatIdx >= 0 && seatIdx < _seats.length) {
-        _seats[seatIdx]['userId'] = userId;
-        _seats[seatIdx]['name'] = userName;
-        _seats[seatIdx]['avatar'] = avatar;
-        _seats[seatIdx]['isSpeaking'] = true;
-        _seats[seatIdx]['isMuted'] = false;
-      }
-    });
-
-    _sendMessage('🎉 Host approved $userName onto Mic Seat ${seatIdx + 1}!');
-    _displayGiftBanner('🎙️ $userName is now Live on Mic Seat ${seatIdx + 1}!');
-
-    _roomChannel?.sendBroadcastMessage(
-      event: 'seat_approved',
-      payload: {
-        'seatIndex': seatIdx,
-        'userId': userId,
-        'userName': userName,
+  Widget _buildQuickJoinStageCard(int firstEmptySeat) {
+    final bool isSeated = _mySeatIndex != null;
+    return GestureDetector(
+      onTap: () {
+        if (isSeated) {
+          _showMySeatOptions(_mySeatIndex!);
+        } else {
+          _onTapSeat(firstEmptySeat);
+        }
       },
-    );
-  }
-
-  Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          CustomAvatar(
-            imageUrl: widget.room.hostAvatar,
-            radius: 20,
-            hasVipFrame: true,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        widget.room.title,
-                        style: AppTextStyles.titleMedium.copyWith(color: Colors.white),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const RoyalBrandLogo(size: 18),
+      child: Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isSeated
+                ? [
+                    AppColors.gemEmerald.withValues(alpha: 0.28),
+                    Colors.black.withValues(alpha: 0.35),
+                  ]
+                : [
+                    const Color(0xFF0E4A4B).withValues(alpha: 0.7),
+                    Colors.black.withValues(alpha: 0.3),
                   ],
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'ID: ${widget.room.id}',
-                        style: AppTextStyles.caption.copyWith(color: Colors.white70),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _isAudioConnected
-                            ? AppColors.gemEmerald.withValues(alpha: 0.25)
-                            : (_isConnectingAudio
-                                ? Colors.amber.withValues(alpha: 0.2)
-                                : Colors.redAccent.withValues(alpha: 0.2)),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: _isAudioConnected
-                              ? AppColors.gemEmerald
-                              : (_isConnectingAudio ? Colors.amber : Colors.redAccent),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _isAudioConnected
-                                  ? AppColors.gemEmerald
-                                  : (_isConnectingAudio ? Colors.amber : Colors.redAccent),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            _isAudioConnected
-                                ? 'WebRTC Live'
-                                : (_isConnectingAudio ? 'Connecting...' : 'Offline'),
-                            style: TextStyle(
-                              color: _isAudioConnected
-                                  ? AppColors.gemEmerald
-                                  : (_isConnectingAudio ? Colors.amber : Colors.redAccent),
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
           ),
-          if (_isHost)
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSeated
+                ? AppColors.gemEmerald.withValues(alpha: 0.65)
+                : AppColors.gemCyan.withValues(alpha: 0.3),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              width: 26,
+              height: 26,
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.goldCoin, Color(0xFFD97706)],
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.14),
+                border: Border.all(
+                  color: isSeated ? AppColors.gemEmerald : AppColors.gemCyan,
+                  width: 1.2,
                 ),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.goldCoin.withValues(alpha: 0.4),
-                    blurRadius: 6,
-                  ),
-                ],
               ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.workspace_premium_rounded, color: Colors.black, size: 14),
-                  SizedBox(width: 4),
-                  Text(
-                    '👑 Host',
-                    style: TextStyle(
-                      color: Colors.black,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
+              child: Icon(
+                isSeated
+                    ? (_isMicMuted ? Icons.mic_off : Icons.mic)
+                    : Icons.add_rounded,
+                color: Colors.white,
+                size: 15,
               ),
-            )
-          else
-            GestureDetector(
-              onTap: () {
-                if (!_isFollowing) {
-                  setState(() => _isFollowing = true);
-                  _sendMessage('❤️ followed Host ${widget.room.hostName}!');
-                  _displayGiftBanner('❤️ You are now following ${widget.room.hostName}!');
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Row(
-                        children: [
-                          const Icon(Icons.favorite, color: Colors.pinkAccent, size: 20),
-                          const SizedBox(width: 8),
-                          Text('You followed ${widget.room.hostName}! 💖'),
-                        ],
-                      ),
-                      backgroundColor: AppColors.primaryGreen,
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                } else {
-                  setState(() => _isFollowing = false);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('You unfollowed ${widget.room.hostName}.'),
-                      duration: const Duration(seconds: 1),
-                    ),
-                  );
-                }
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: _isFollowing
-                        ? const [AppColors.gemEmerald, Color(0xFF059669)]
-                        : const [Color(0xFFFF7A00), Color(0xFFFF5252)],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (_isFollowing ? AppColors.gemEmerald : AppColors.accentOrange).withValues(alpha: 0.4),
-                      blurRadius: 6,
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _isFollowing ? Icons.check_circle_rounded : Icons.favorite_rounded,
-                      color: Colors.white,
-                      size: 13,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _isFollowing ? 'Following' : '+ Follow',
-                      style: AppTextStyles.caption.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                isSeated
+                    ? 'Seat ${_mySeatIndex! + 1} • ${_isMicMuted ? "Muted" : "Live"}'
+                    : 'Join Mic Stage',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: const Icon(Icons.close_rounded, color: Colors.white),
-            onPressed: () => Navigator.pop(context),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildSeatsGrid() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 4,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.85,
-        ),
-        itemCount: _seats.length,
-        itemBuilder: (context, index) {
-          final seat = _seats[index];
-          final bool isOccupied = seat['avatar'] != null;
-          final bool isSpeaking = seat['isSpeaking'] as bool;
-          final bool isMuted = seat['isMuted'] as bool;
+  Widget _buildCompactSeatTile(int index) {
+    final seat = _seats[index];
+    final bool isOccupied = seat['avatar'] != null;
+    final bool isSpeaking = seat['isSpeaking'] as bool;
+    final bool isMuted = seat['isMuted'] as bool;
+    final double score = _seatGiftTotals[index] ?? 0;
 
-          return GestureDetector(
-            onTap: () {
-              final currentUserId = AuthSessionManager.currentUserId;
-              final isMySeat = index == _mySeatIndex ||
-                  (currentUserId != null && seat['userId'] != null && seat['userId'] == currentUserId);
-
-              if (isMySeat) {
-                _showMySeatOptions(index);
-              } else if (isOccupied) {
-                final targetUid = seat['userId']?.toString() ?? '';
-                UserProfilePopover.show(
-                  context,
-                  targetUserId: targetUid,
-                  username: seat['name'] ?? 'User',
-                  avatarUrl: seat['avatar'] as String?,
-                  countryFlag: '🇧🇩',
-                  countryName: 'Bangladesh',
-                  gender: index % 2 == 0 ? '♀' : '♂',
-                  age: 19 + index,
-                  wealthLevel: (seat['isHost'] as bool) ? 5 : 2,
-                  charmLevel: (seat['isHost'] as bool) ? 6 : 3,
-                  onSendGift: () {
-                    Navigator.pop(context);
-                    _showGiftModal(
-                      preselectedRecipientId: targetUid.isNotEmpty ? targetUid : null,
-                    );
-                  },
-                  onMention: () {
-                    Navigator.pop(context);
-                    setState(() {
-                      _msgController.text = '@${seat['name']} ';
-                    });
-                  },
-                  onChat: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ConversationPage(
-                          chat: ChatItem(
-                            id: targetUid.isNotEmpty ? 'dm_$targetUid' : 'dm_user_sadia',
-                            title: seat['name'] ?? 'User',
-                            subtitle: 'Hey! Nice meeting you in ${widget.room.title}',
-                            timestamp: 'Just now',
-                            unreadCount: 0,
-                            type: ChatType.direct,
-                            avatarUrl: seat['avatar'] as String?,
-                          ),
-                        ),
+    return GestureDetector(
+      onTap: () => _onTapSeat(index),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              if (isSpeaking)
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.gemEmerald, width: 1.8),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.gemEmerald.withValues(alpha: 0.5),
+                        blurRadius: 6,
                       ),
-                    );
-                  },
-                );
-              } else {
-                if (_isSeatLocked && !_isHost) {
-                  _sendSeatRequest(index);
-                } else if (_pendingSeatRequestIndex == index) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Your seat request is pending host approval ⏳'),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
-                } else {
-                  _promptSeatOptions(index);
-                }
-              }
-            },
-            child: Column(
-              children: [
-                Stack(
-                  alignment: Alignment.center,
-                  clipBehavior: Clip.none,
-                  children: [
-                    if (isSpeaking)
-                      Container(
-                        width: 58,
-                        height: 58,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.gemEmerald, width: 2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.gemEmerald.withValues(alpha: 0.5),
-                              blurRadius: 8,
-                            ),
-                          ],
-                        ),
-                      ),
-                    isOccupied
-                        ? CustomAvatar(
-                            imageUrl: seat['avatar'] as String?,
-                            radius: 24,
-                            hasVipFrame: seat['isHost'] as bool,
-                          )
-                        : _pendingSeatRequestIndex == index
-                            ? Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: AppColors.accentOrange.withValues(alpha: 0.2),
-                                  border: Border.all(color: AppColors.goldCoin, width: 2),
-                                ),
-                                child: const Icon(
-                                  Icons.hourglass_top_rounded,
-                                  color: AppColors.goldCoin,
-                                  size: 22,
-                                ),
-                              )
-                            : Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white.withValues(alpha: 0.1),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.2),
-                                    width: 1.5,
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.add,
-                                  color: Colors.white70,
-                                  size: 22,
-                                ),
-                              ),
-                    if (isOccupied && isMuted)
-                      Positioned(
-                        bottom: -2,
-                        right: -2,
-                        child: Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: const BoxDecoration(
-                            color: Colors.black87,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.mic_off,
-                            size: 12,
-                            color: Colors.redAccent,
-                          ),
-                        ),
-                      ),
-                    if (seat['isHost'] as bool)
-                      Positioned(
-                        top: -6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: AppColors.goldCoin,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'HOST',
-                            style: TextStyle(
-                              color: Colors.black,
-                              fontSize: 8,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  isOccupied
-                      ? (seat['name'] ?? 'Guest')
-                      : (_pendingSeatRequestIndex == index ? 'Pending...' : '${index + 1}'),
+              if (isOccupied)
+                CustomAvatar(
+                  imageUrl: seat['avatar'] as String?,
+                  radius: 18,
+                  hasVipFrame: true,
+                )
+              else if (_pendingSeatRequestIndex == index)
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.accentOrange.withValues(alpha: 0.2),
+                    border: Border.all(color: AppColors.goldCoin, width: 1.5),
+                  ),
+                  child: const Icon(
+                    Icons.hourglass_top_rounded,
+                    color: AppColors.goldCoin,
+                    size: 18,
+                  ),
+                )
+              else
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.08),
+                    border: Border.all(
+                      color: AppColors.goldCoin.withValues(alpha: 0.35),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: const Icon(Icons.add, color: Colors.white60, size: 18),
+                ),
+              if (isOccupied)
+                Positioned(
+                  bottom: -1,
+                  right: -1,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: isMuted ? Colors.black87 : const Color(0xFF00C853),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 0.8),
+                    ),
+                    child: Icon(
+                      isMuted ? Icons.mic_off : Icons.mic,
+                      size: 8.5,
+                      color: isMuted ? Colors.redAccent : Colors.white,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            isOccupied
+                ? (seat['name']?.toString() ?? 'Guest')
+                : (_pendingSeatRequestIndex == index ? 'Pending' : '${index + 1}'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: isOccupied ? Colors.white : Colors.white54,
+              fontSize: 9.5,
+              fontWeight: isOccupied ? FontWeight.w600 : FontWeight.normal,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text('🎁', style: TextStyle(fontSize: 7.5)),
+              const SizedBox(width: 2),
+              Flexible(
+                child: Text(
+                  _formatCompactCount(score),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption.copyWith(
-                    color: isOccupied ? Colors.white : Colors.white38,
-                    fontWeight: isOccupied ? FontWeight.w600 : FontWeight.normal,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
-            ),
-          );
-        },
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -2773,83 +3154,667 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     );
   }
 
-  Widget _buildChatArea() {
-    return Container(
-      height: 160,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: ListView.separated(
-        reverse: true,
-        itemCount: _messages.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 6),
-        itemBuilder: (context, index) {
-          final msg = _messages[_messages.length - 1 - index];
-          final isSys = msg['sender'] == 'System';
+  Widget _buildIncomingRequestBanner() {
+    final req = _incomingSeatRequest;
+    if (req == null) return const SizedBox.shrink();
 
-          return Align(
-            alignment: Alignment.centerLeft,
+    final userName = req['user']?.toString() ?? 'Guest';
+    final seatIdx = (req['seatIndex'] as num?)?.toInt() ?? 1;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.goldCoin.withValues(alpha: 0.6),
+          width: 1.2,
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.record_voice_over_rounded,
+            color: AppColors.goldCoin,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '🙋 $userName wants Mic Seat ${seatIdx + 1}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const Text(
+                  'Consent required to join live stage',
+                  style: TextStyle(color: Colors.white60, fontSize: 9.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: () => _approveSeatRequest(req),
+            borderRadius: BorderRadius.circular(8),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: isSys ? AppColors.primaryGreen.withValues(alpha: 0.4) : Colors.black38,
-                borderRadius: BorderRadius.circular(12),
+                color: AppColors.gemEmerald,
+                borderRadius: BorderRadius.circular(8),
               ),
-              child: RichText(
-                text: TextSpan(
-                  children: [
-                    TextSpan(
-                      text: '${msg['sender']}: ',
-                      style: TextStyle(
-                        color: isSys ? AppColors.goldCoin : AppColors.gemCyan,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
+              child: const Text(
+                'Approve',
+                style: TextStyle(
+                  color: Colors.black,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: () {
+              setState(() => _incomingSeatRequest = null);
+              _sendMessage('❌ Host declined mic seat request');
+            },
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white10,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.close, color: Colors.white70, size: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _approveSeatRequest(Map<String, dynamic> req) {
+    final seatIdx = (req['seatIndex'] as num?)?.toInt() ?? 1;
+    final userName = req['user']?.toString() ?? 'Guest';
+    final userId =
+        req['userId']?.toString() ?? 'guest_${DateTime.now().millisecondsSinceEpoch}';
+    final avatar = req['avatar']?.toString() ??
+        R2Config.getPublicUrl('avatars/host_tania_royal.jpg');
+
+    setState(() {
+      _incomingSeatRequest = null;
+      if (seatIdx >= 0 && seatIdx < _seats.length) {
+        _seats[seatIdx]['userId'] = userId;
+        _seats[seatIdx]['name'] = userName;
+        _seats[seatIdx]['avatar'] = avatar;
+        _seats[seatIdx]['isSpeaking'] = true;
+        _seats[seatIdx]['isMuted'] = false;
+      }
+    });
+
+    _sendMessage('🎉 Host approved $userName onto Mic Seat ${seatIdx + 1}!');
+    _displayGiftBanner('🎙️ $userName is now Live on Mic Seat ${seatIdx + 1}!');
+
+    _roomChannel?.sendBroadcastMessage(
+      event: 'seat_approved',
+      payload: {
+        'seatIndex': seatIdx,
+        'userId': userId,
+        'userName': userName,
+      },
+    );
+  }
+
+  void _openBettingWidgetGame() {
+    const knownGames = {
+      'Ludo',
+      'Lucky Race',
+      'Bucket Spin',
+      'Color Spin',
+      '7 Up 7 Down',
+      'Balloon Sky',
+    };
+    if (knownGames.contains(widget.room.category)) {
+      _openGameByKey(widget.room.category);
+    } else if (widget.room.category == 'Lucky Number') {
+      _openGameByKey('Ludo');
+    } else {
+      _showGameOptionsModal();
+    }
+  }
+
+  Widget _buildLowerSplitOverlay() {
+    final filteredMessages = _chatTabIndex == 0
+        ? _messages
+        : _messages.where((m) {
+            final s = m['sender'] ?? '';
+            return s != 'System' &&
+                !s.startsWith('📢') &&
+                !s.startsWith('📡');
+          }).toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 6, 10, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Leftmost vertical edge tab switcher (All | Chat)
+          Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              _buildVerticalEdgeTab(
+                label: 'All',
+                selected: _chatTabIndex == 0,
+                onTap: () => setState(() => _chatTabIndex = 0),
+              ),
+              const SizedBox(height: 6),
+              _buildVerticalEdgeTab(
+                label: 'Chat',
+                selected: _chatTabIndex == 1,
+                onTap: () => setState(() => _chatTabIndex = 1),
+              ),
+              const SizedBox(height: 6),
+            ],
+          ),
+          const SizedBox(width: 6),
+
+          // Left Scrollable Dark-Glass Chat Overlay (~65% width)
+          Expanded(
+            flex: 66,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_chatTabIndex == 0 && _showWelcomeNotice)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0A332D).withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.gemCyan.withValues(alpha: 0.2),
                       ),
                     ),
-                    TextSpan(
-                      text: msg['text'] ?? '',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
+                    child: const Text(
+                      'Welcome to Gemgala Game Room! Warning: Harassment, vulgarity, violence, and spam are strictly prohibited. AI reviews rooms 24h.',
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Color(0xFF64FFDA),
+                        fontSize: 10.5,
+                        height: 1.25,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      ListView.separated(
+                        controller: _chatScrollController,
+                        reverse: true,
+                        padding: const EdgeInsets.only(bottom: 8),
+                        itemCount: filteredMessages.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 5),
+                        itemBuilder: (context, index) {
+                          final msg =
+                              filteredMessages[filteredMessages.length - 1 - index];
+                          final sender = msg['sender'] ?? 'User';
+                          final isSys = sender == 'System';
+                          final isGift = sender.startsWith('👑');
+
+                          return Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSys
+                                    ? AppColors.primaryGreen.withValues(alpha: 0.35)
+                                    : Colors.black.withValues(alpha: 0.42),
+                                borderRadius: BorderRadius.circular(11),
+                                border: isGift
+                                    ? Border.all(
+                                        color: AppColors.goldCoin.withValues(
+                                          alpha: 0.3,
+                                        ),
+                                        width: 0.8,
+                                      )
+                                    : null,
+                              ),
+                              child: RichText(
+                                text: TextSpan(
+                                  children: [
+                                    if (!isSys)
+                                      WidgetSpan(
+                                        alignment: PlaceholderAlignment.middle,
+                                        child: Container(
+                                          margin: const EdgeInsets.only(right: 4),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isGift
+                                                ? const Color(0xFF2563EB)
+                                                : const Color(0xFF059669),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            isGift ? 'VIP' : 'LV1',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 8,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    TextSpan(
+                                      text: '$sender: ',
+                                      style: TextStyle(
+                                        color: isSys
+                                            ? AppColors.goldCoin
+                                            : (isGift
+                                                ? const Color(0xFF60A5FA)
+                                                : AppColors.gemCyan),
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: msg['text'] ?? '',
+                                      style: TextStyle(
+                                        color: isGift
+                                            ? const Color(0xFFFDE047)
+                                            : Colors.white,
+                                        fontSize: 11.5,
+                                        fontWeight: isGift
+                                            ? FontWeight.w600
+                                            : FontWeight.normal,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      if (_unreadMessagesCount > 0)
+                        Positioned(
+                          bottom: 4,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: GestureDetector(
+                              onTap: () {
+                                if (_chatScrollController.hasClients) {
+                                  _chatScrollController.animateTo(
+                                    0,
+                                    duration: const Duration(milliseconds: 220),
+                                    curve: Curves.easeOut,
+                                  );
+                                }
+                                setState(() => _unreadMessagesCount = 0);
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.35),
+                                      blurRadius: 6,
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.arrow_drop_down_rounded,
+                                      color: Color(0xFF00C853),
+                                      size: 16,
+                                    ),
+                                    Text(
+                                      '$_unreadMessagesCount new messages',
+                                      style: const TextStyle(
+                                        color: Color(0xFF059669),
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // Right-Side Floating Widgets (~32% width)
+          Expanded(
+            flex: 32,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 1. Live Betting Mini Widget
+                    GestureDetector(
+                      onTap: _openBettingWidgetGame,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF2E1065), Color(0xFF4C1D95)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.25),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              blurRadius: 6,
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.9),
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(11),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text('🏎️', style: TextStyle(fontSize: 12)),
+                                  SizedBox(width: 2),
+                                  Text('🎲', style: TextStyle(fontSize: 12)),
+                                  SizedBox(width: 2),
+                                  Text('🪣', style: TextStyle(fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                'Betting ${_bettingCountdown}s',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+
+                    // 2. BIG WIN 99% Quick Widget
+                    GestureDetector(
+                      onTap: () {
+                        BucketPredictionGamePage.showGroupDrawer(
+                          context,
+                          roomId: widget.room.id,
+                          roomName: widget.room.title,
+                          initialGameIndex: 0,
+                          roomPlayerCount: widget.room.onlineCount,
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF1E293B), Color(0xFF334155)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.goldCoin.withValues(alpha: 0.65),
+                            width: 1.1,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'BIG WIN',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.goldCoin,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                '99%',
+                                style: TextStyle(
+                                  color: Color(0xFF0F172A),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+
+                    // 3. Ranking Trophy Widget
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const LeaderboardPage(),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF10B981), Color(0xFF047857)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.goldCoin.withValues(alpha: 0.8),
+                            width: 1.1,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.emoji_events_rounded,
+                                  color: AppColors.goldCoin,
+                                  size: 13,
+                                ),
+                                SizedBox(width: 3),
+                                Flexible(
+                                  child: Text(
+                                    'Ranking',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.goldCoin,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'Monthly',
+                                style: TextStyle(
+                                  color: Colors.black,
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-          );
-        },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVerticalEdgeTab({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 20,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? const Color(0xFF00E676)
+              : Colors.black.withValues(alpha: 0.45),
+          borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
+          border: Border.all(
+            color: selected ? const Color(0xFF00E676) : Colors.white12,
+            width: 0.8,
+          ),
+        ),
+        child: RotatedBox(
+          quarterTurns: 3,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: selected ? Colors.black : Colors.white70,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildBottomControls() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.4),
+        color: Colors.black.withValues(alpha: 0.35),
         border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.08))),
       ),
       child: Row(
         children: [
-          // Chat input field
+          // "Enter something..." pill input + visible green Send icon button
           Expanded(
             child: Container(
-              height: 42,
-              padding: const EdgeInsets.only(left: 12, right: 6),
+              height: 38,
+              padding: const EdgeInsets.only(left: 12, right: 5),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(22),
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.chat_bubble_outline, size: 18, color: Colors.white70),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
                       controller: _msgController,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      style: const TextStyle(color: Colors.white, fontSize: 12.5),
                       decoration: const InputDecoration(
-                        hintText: 'Say something...',
-                        hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
+                        hintText: 'Enter something...',
+                        hintStyle: TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12.5,
+                        ),
                         border: InputBorder.none,
                         isDense: true,
                       ),
@@ -2860,8 +3825,8 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                     behavior: HitTestBehavior.opaque,
                     onTap: () => _sendMessage(_msgController.text),
                     child: Container(
-                      width: 30,
-                      height: 30,
+                      width: 28,
+                      height: 28,
                       decoration: const BoxDecoration(
                         color: AppColors.gemEmerald,
                         shape: BoxShape.circle,
@@ -2869,7 +3834,7 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                       child: const Icon(
                         Icons.send_rounded,
                         color: Colors.white,
-                        size: 16,
+                        size: 15,
                       ),
                     ),
                   ),
@@ -2877,60 +3842,242 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
               ),
             ),
           ),
-          const SizedBox(width: 10),
-
-          // Join Live / Co-Host Request button
-          _buildCircleAction(
-            icon: Icons.sensors_rounded,
-            color: const Color(0xFF00F5D4),
-            onTap: _showLiveCoHostRequestModal,
-          ),
           const SizedBox(width: 6),
 
-          // Mic toggle
-          _buildCircleAction(
-            icon: _isMicMuted ? Icons.mic_off : Icons.mic,
-            color: _isMicMuted ? Colors.redAccent : AppColors.gemEmerald,
+          // Green Chat/Mic quick toggle button
+          _buildGemgalaBarButton(
+            icon: _isMicMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+            gradientColors: _isMicMuted
+                ? const [Color(0xFF10B981), Color(0xFF047857)]
+                : const [Color(0xFF00E676), Color(0xFF00C853)],
+            iconColor: Colors.white,
             onTap: _toggleMic,
           ),
           const SizedBox(width: 6),
 
-          // Game and Challenge Hub
-          _buildCircleAction(
-            icon: Icons.gamepad_rounded,
-            color: const Color(0xFF8B5CF6),
+          // Active Game icon button
+          _buildGemgalaBarButton(
+            icon: Icons.sports_esports_rounded,
+            gradientColors: const [Color(0xFFFBBF24), Color(0xFFF59E0B)],
+            iconColor: Colors.black,
             onTap: _showGameOptionsModal,
           ),
           const SizedBox(width: 6),
 
-          // Gift Button (Golden box)
-          _buildCircleAction(
+          // Pink Gift icon button
+          _buildGemgalaBarButton(
             icon: Icons.card_giftcard_rounded,
-            color: AppColors.goldCoin,
+            gradientColors: const [Color(0xFFFF4D8D), Color(0xFFEC4899)],
+            iconColor: Colors.white,
             onTap: () => _showGiftModal(),
+          ),
+          const SizedBox(width: 6),
+
+          // 4-Square Menu button -> Room Tools & Controls sheet
+          _buildGemgalaBarButton(
+            icon: Icons.grid_view_rounded,
+            gradientColors: [
+              Colors.white.withValues(alpha: 0.16),
+              Colors.white.withValues(alpha: 0.1),
+            ],
+            iconColor: Colors.white,
+            onTap: _showRoomToolsModal,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildCircleAction({
+  Widget _buildGemgalaBarButton({
     required IconData icon,
-    required Color color,
+    required List<Color> gradientColors,
+    required Color iconColor,
     required VoidCallback onTap,
   }) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        width: 44,
-        height: 44,
+        width: 36,
+        height: 36,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: color.withValues(alpha: 0.2),
-          border: Border.all(color: color, width: 1.5),
+          gradient: LinearGradient(
+            colors: gradientColors,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.25),
+            width: 1,
+          ),
         ),
-        child: Icon(icon, color: color, size: 22),
+        child: Icon(icon, color: iconColor, size: 19),
+      ),
+    );
+  }
+
+  void _showRoomToolsModal() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        decoration: const BoxDecoration(
+          color: Color(0xFF07241C),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Icon(
+                  Icons.grid_view_rounded,
+                  color: AppColors.gemEmerald,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Room Tools & Controls',
+                  style: AppTextStyles.titleBold.copyWith(color: Colors.white),
+                ),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 14,
+              alignment: WrapAlignment.start,
+              children: [
+                _buildRoomToolTile(
+                  icon: _isMicMuted ? Icons.mic_off : Icons.mic,
+                  label: _isMicMuted ? 'Unmute Mic' : 'Mute Mic',
+                  color: _isMicMuted ? Colors.redAccent : AppColors.gemEmerald,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _toggleMic();
+                  },
+                ),
+                _buildRoomToolTile(
+                  icon: Icons.sensors_rounded,
+                  label: 'Co-Host Seat',
+                  color: const Color(0xFF00F5D4),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showLiveCoHostRequestModal();
+                  },
+                ),
+                if (_isHost)
+                  _buildRoomToolTile(
+                    icon: Icons.videocam_rounded,
+                    label: _isVideoLiveMode ? 'Audio Mode' : 'Video Live',
+                    color: const Color(0xFF06B6D4),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _setVideoLiveMode(!_isVideoLiveMode);
+                    },
+                  ),
+                if (_isHost)
+                  _buildRoomToolTile(
+                    icon: Icons.sports_mma_rounded,
+                    label: _isPkBattleActive ? 'Stop PK Duel' : 'Start PK Duel',
+                    color: const Color(0xFFFF5252),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _togglePkBattle();
+                    },
+                  ),
+                if (_isHost)
+                  _buildRoomToolTile(
+                    icon: _isSeatLocked
+                        ? Icons.lock_open_rounded
+                        : Icons.lock_rounded,
+                    label: _isSeatLocked ? 'Unlock Seats' : 'Lock Seats',
+                    color: AppColors.goldCoin,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _toggleSeatsLock();
+                    },
+                  ),
+                _buildRoomToolTile(
+                  icon: Icons.share_rounded,
+                  label: 'Share Room',
+                  color: const Color(0xFF38BDF8),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _shareRoomAction();
+                  },
+                ),
+                _buildRoomToolTile(
+                  icon: Icons.sports_esports_rounded,
+                  label: 'Play All Games',
+                  color: const Color(0xFF8B5CF6),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showGameOptionsModal();
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRoomToolTile({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 78,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: color.withValues(alpha: 0.55)),
+              ),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

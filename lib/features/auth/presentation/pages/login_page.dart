@@ -14,6 +14,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/wallet_transaction_service.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
 import '../../../navigation/presentation/pages/main_navigation_page.dart';
+import '../../../profile/presentation/pages/invite_friends_page.dart';
 import '../../../profile/presentation/pages/profile_setup_page.dart';
 import '../../../profile/domain/entities/wallet_transaction.dart';
 import '../../../profile/presentation/bloc/profile_bloc.dart';
@@ -46,10 +47,26 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
     _fadeAnim = CurvedAnimation(parent: _animController, curve: Curves.easeOut);
     _animController.forward();
 
+    // Capture ?ref=CODE on Web if arriving via referral link
+    _captureReferralCode();
+
     // Royal Chat Live initial location access prompt upon arriving at Login UI
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkAndPromptLocation();
     });
+  }
+
+  Future<void> _captureReferralCode() async {
+    if (!kIsWeb) return;
+    try {
+      final ref = Uri.base.queryParameters['ref']?.trim();
+      if (ref != null && ref.isNotEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('pending_referral_code', ref.toUpperCase());
+      }
+    } catch (e) {
+      debugPrint('[LoginPage] Capture referral code note: $e');
+    }
   }
 
   Future<void> _checkAndPromptLocation() async {
@@ -368,6 +385,10 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
         contact: email,
         userId: finalUserId,
       );
+      await InviteFriendsPage.tryApplyPendingReferralIfVerified(
+        userId: finalUserId,
+        nickname: displayName,
+      );
 
       if (mounted) {
         context.read<ProfileBloc>().add(LoadUserProfileEvent());
@@ -419,6 +440,10 @@ class _LoginPageState extends State<LoginPage> with SingleTickerProviderStateMix
             method: 'email',
             contact: email,
             userId: userId,
+          );
+          await InviteFriendsPage.tryApplyPendingReferralIfVerified(
+            userId: userId,
+            nickname: name,
           );
           if (mounted) {
             context.read<ProfileBloc>().add(LoadUserProfileEvent());

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/config/auth_session_manager.dart';
 import '../../../../core/config/r2_config.dart';
 import '../../../../core/config/supabase_config.dart';
+import '../../../../core/services/verification_gate.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 import '../../../../core/widgets/currency_badge.dart';
@@ -1233,7 +1234,17 @@ class _PartyTabPageState extends State<PartyTabPage> {
     return (playerCounts: playerCounts, roomCounts: roomCounts);
   }
 
-  void _openRoomWithGame(BuildContext context, PartyRoom room, String? gameKey) {
+  Future<void> _openRoomWithGame(
+    BuildContext context,
+    PartyRoom room,
+    String? gameKey,
+  ) async {
+    final ok = await VerificationGate.ensureVerified(
+      context,
+      reason:
+          'Verify your Google, Email, or Phone account before joining or creating a live party room.',
+    );
+    if (!ok || !context.mounted) return;
     final String? validGameKey =
         (gameKey != null && _gameMetadata.containsKey(gameKey)) ? gameKey : null;
     Navigator.push(
@@ -1812,7 +1823,13 @@ class _PartyTabPageState extends State<PartyTabPage> {
     );
   }
 
-  void _openHostSession(BuildContext context, SingleChatHost host) {
+  Future<void> _openHostSession(BuildContext context, SingleChatHost host) async {
+    final ok = await VerificationGate.ensureVerified(
+      context,
+      reason:
+          'Verify your Google, Email, or Phone account before joining or creating a live party room.',
+    );
+    if (!ok || !context.mounted) return;
     final hostRoom = PartyRoom(
       id: host.id,
       title: '${host.name}\'s Live Chat',
@@ -1832,7 +1849,13 @@ class _PartyTabPageState extends State<PartyTabPage> {
     );
   }
 
-  void _openCreateRoomModal(BuildContext context) {
+  Future<void> _openCreateRoomModal(BuildContext context) async {
+    final ok = await VerificationGate.ensureVerified(
+      context,
+      reason:
+          'Verify your Google, Email, or Phone account before joining or creating a live party room.',
+    );
+    if (!ok || !context.mounted) return;
     showDialog(
       context: context,
       builder: (ctx) => CreateRoomDialog(

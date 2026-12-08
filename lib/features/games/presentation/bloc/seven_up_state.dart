@@ -50,7 +50,7 @@ class SevenUpState extends Equatable {
     this.groupBetsByZone = const {},
     this.recentGroupActivity = const [],
     this.rollHistory = const [],
-    this.totalPoolCount = 131251,
+    this.totalPoolCount = 0,
     this.betInputAmount = 100,
     this.syncedUserCoinBalance = 0,
     this.guestFallbackBalance = 50000,
@@ -71,8 +71,12 @@ class SevenUpState extends Equatable {
   int get configuredBetLockSeconds =>
       gamesConfig.betLockSecondsFor('game_7up_7down', fallback: 15);
 
+  int get remainingSeconds =>
+      (configuredRoundSeconds - elapsedSeconds).clamp(0, configuredRoundSeconds);
+
   bool get isBettingLocked =>
       !gamesConfig.isGamePlayable('game_7up_7down') ||
+      remainingSeconds <= 5 ||
       elapsedSeconds >= configuredBetLockSeconds ||
       isRevealing;
 

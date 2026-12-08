@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
@@ -38,18 +39,27 @@ class EditProfileSheet extends StatefulWidget {
     {'name': 'United States', 'flag': '🇺🇸', 'code': 'US'},
     {'name': 'United Kingdom', 'flag': '🇬🇧', 'code': 'GB'},
     {'name': 'Canada', 'flag': '🇨🇦', 'code': 'CA'},
+    {'name': 'Australia', 'flag': '🇦🇺', 'code': 'AU'},
     {'name': 'Malaysia', 'flag': '🇲🇾', 'code': 'MY'},
     {'name': 'Indonesia', 'flag': '🇮🇩', 'code': 'ID'},
+    {'name': 'Singapore', 'flag': '🇸🇬', 'code': 'SG'},
+    {'name': 'Philippines', 'flag': '🇵🇭', 'code': 'PH'},
     {'name': 'Nepal', 'flag': '🇳🇵', 'code': 'NP'},
+    {'name': 'Sri Lanka', 'flag': '🇱🇰', 'code': 'LK'},
     {'name': 'Qatar', 'flag': '🇶🇦', 'code': 'QA'},
     {'name': 'Kuwait', 'flag': '🇰🇼', 'code': 'KW'},
     {'name': 'Oman', 'flag': '🇴🇲', 'code': 'OM'},
     {'name': 'Turkey', 'flag': '🇹🇷', 'code': 'TR'},
+    {'name': 'Egypt', 'flag': '🇪🇬', 'code': 'EG'},
     {'name': 'Germany', 'flag': '🇩🇪', 'code': 'DE'},
     {'name': 'France', 'flag': '🇫🇷', 'code': 'FR'},
     {'name': 'Italy', 'flag': '🇮🇹', 'code': 'IT'},
-    {'name': 'Japan', 'flag': '🇯🇵', 'code': 'JP'},
+    {'name': 'Spain', 'flag': '🇪🇸', 'code': 'ES'},
     {'name': 'Brazil', 'flag': '🇧🇷', 'code': 'BR'},
+    {'name': 'Japan', 'flag': '🇯🇵', 'code': 'JP'},
+    {'name': 'South Korea', 'flag': '🇰🇷', 'code': 'KR'},
+    {'name': 'Nigeria', 'flag': '🇳🇬', 'code': 'NG'},
+    {'name': 'South Africa', 'flag': '🇿🇦', 'code': 'ZA'},
   ];
 
   static const List<Map<String, String>> supportedLanguages = [
@@ -99,12 +109,55 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
     final profileBloc = context.read<ProfileBloc>();
     final currentProfile = profileBloc.state.profile;
 
-    _nameController = TextEditingController(text: currentProfile.nickname);
-    _bioController = TextEditingController(text: currentProfile.bio);
+    _nameController = TextEditingController(
+      text: currentProfile.nickname.isNotEmpty
+          ? currentProfile.nickname
+          : (AuthSessionManager.currentUserName ?? ''),
+    );
+    _bioController = TextEditingController(
+      text: currentProfile.bio.isNotEmpty
+          ? currentProfile.bio
+          : (AuthSessionManager.currentUserBio ?? ''),
+    );
 
-    _selectedCountry = currentProfile.country.isNotEmpty ? currentProfile.country : 'Bangladesh';
-    _selectedCountryFlag = currentProfile.countryFlag.isNotEmpty ? currentProfile.countryFlag : '🇧🇩';
-    _selectedLanguage = currentProfile.language.isNotEmpty ? currentProfile.language : 'English';
+    final savedCountry = AuthSessionManager.normalizeCountryName(
+      AuthSessionManager.currentUserCountry,
+    );
+    final profileCountry = AuthSessionManager.normalizeCountryName(
+      currentProfile.country,
+    );
+    final useSavedCountry = savedCountry.isNotEmpty &&
+        savedCountry != 'Global' &&
+        (AuthSessionManager.hasSavedCountry ||
+            profileCountry.isEmpty ||
+            profileCountry == 'Global');
+
+    _selectedCountry = useSavedCountry
+        ? savedCountry
+        : (profileCountry.isNotEmpty && profileCountry != 'Global'
+            ? profileCountry
+            : (savedCountry.isNotEmpty && savedCountry != 'Global'
+                ? savedCountry
+                : 'Bangladesh'));
+
+    final savedFlag = (AuthSessionManager.currentUserCountryFlag ?? '').trim();
+    _selectedCountryFlag = (useSavedCountry &&
+            savedFlag.isNotEmpty &&
+            savedFlag != '🌍')
+        ? savedFlag
+        : (currentProfile.countryFlag.isNotEmpty &&
+                currentProfile.countryFlag != '🌍'
+            ? currentProfile.countryFlag
+            : AuthSessionManager.flagForCountryName(_selectedCountry));
+
+    final savedLang = (AuthSessionManager.currentUserLanguage ?? '').trim();
+    final profileLang = currentProfile.language.trim();
+    final useSavedLang = savedLang.isNotEmpty &&
+        (AuthSessionManager.hasSavedLanguage || profileLang.isEmpty);
+    _selectedLanguage = useSavedLang
+        ? savedLang
+        : (profileLang.isNotEmpty ? profileLang : 'English');
+
     _selectedGender = currentProfile.gender.contains('♀') ? '♀ Female' : '♂ Male';
     _selectedAge = currentProfile.age > 0 ? currentProfile.age : 20;
     _avatarUrl = currentProfile.avatarUrl;
@@ -183,7 +236,9 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
                   separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1),
                   itemBuilder: (_, index) {
                     final item = EditProfileSheet.supportedCountries[index];
-                    final isSelected = item['name'] == _selectedCountry;
+                    final isSelected =
+                        AuthSessionManager.normalizeCountryName(item['name']) ==
+                            AuthSessionManager.normalizeCountryName(_selectedCountry);
                     return ListTile(
                       leading: Text(item['flag'] ?? '', style: const TextStyle(fontSize: 24)),
                       title: Text(
@@ -304,11 +359,13 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
       momentsBloc = context.read<MomentsBloc>();
     } catch (_) {}
 
-    // 1. Persist locally in AuthSessionManager before closing sheet
+    // 1. Persist locally in AuthSessionManager before dispatching remote sync
+    final normalizedCountry =
+        AuthSessionManager.normalizeCountryName(_selectedCountry);
     await AuthSessionManager.saveProfileDetails(
       name: newName,
       avatarUrl: _avatarUrl,
-      country: _selectedCountry,
+      country: normalizedCountry,
       countryFlag: _selectedCountryFlag,
       language: _selectedLanguage,
       bio: _bioController.text.trim(),
@@ -317,19 +374,23 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
     );
     await AuthSessionManager.markProfileSetupCompleted(true);
 
-    // 2. Dispatch event to ProfileBloc (updates state & remote Supabase)
+    // 2. Dispatch event to ProfileBloc and wait cleanly for sync completion
+    final syncCompleter = Completer<void>();
     profileBloc.add(
       UpdateProfileDetailsEvent(
         nickname: newName,
         avatarUrl: _avatarUrl.isNotEmpty ? _avatarUrl : null,
-        country: _selectedCountry,
+        country: normalizedCountry,
         countryFlag: _selectedCountryFlag,
         language: _selectedLanguage,
         bio: _bioController.text.trim(),
         gender: genderLabel,
         age: _selectedAge,
+        completer: syncCompleter,
       ),
     );
+    await syncCompleter.future
+        .timeout(const Duration(seconds: 4), onTimeout: () {});
 
     // Also keep Moments social profile synchronized
     if (momentsBloc != null) {
@@ -346,7 +407,8 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
           nickname: newName,
           usernameHandle: handle,
           bio: _bioController.text.trim(),
-          location: _selectedCountry,
+          location: normalizedCountry,
+          countryFlag: _selectedCountryFlag,
           avatarUrl: effectiveAvatar,
           coverGradientIndex: existingProfile?.coverGradientIndex ?? 0,
           coverImageUrl: existingProfile?.coverImageUrl,

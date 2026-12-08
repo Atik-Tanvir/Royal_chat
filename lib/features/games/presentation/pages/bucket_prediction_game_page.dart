@@ -11,12 +11,14 @@ class BucketPredictionGamePage extends StatelessWidget {
   final String? partyRoomId;
   final String? partyRoomName;
   final int initialGameIndex;
+  final int roomPlayerCount;
 
   const BucketPredictionGamePage({
     super.key,
     this.partyRoomId,
     this.partyRoomName,
     this.initialGameIndex = 0,
+    this.roomPlayerCount = 1,
   });
 
   static Future<void> showGroupDrawer(
@@ -24,6 +26,7 @@ class BucketPredictionGamePage extends StatelessWidget {
     required String roomId,
     required String roomName,
     int initialGameIndex = 0,
+    int roomPlayerCount = 1,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -33,6 +36,7 @@ class BucketPredictionGamePage extends StatelessWidget {
         roomId: roomId,
         roomName: roomName,
         initialGameIndex: initialGameIndex,
+        roomPlayerCount: roomPlayerCount,
       ),
     );
   }
@@ -59,20 +63,23 @@ class BucketPredictionGamePage extends StatelessWidget {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(12),
             child: initialGameIndex == 3
-                ? const BalloonSkyGameView()
+                ? BalloonSkyGameView(roomPlayerCount: roomPlayerCount)
                 : initialGameIndex == 2
                     ? SevenUpGameView(
                         partyRoomId: partyRoomId,
                         partyRoomName: partyRoomName,
+                        roomPlayerCount: roomPlayerCount,
                       )
                     : initialGameIndex == 1
                         ? ColorPredictionGameView(
                             partyRoomId: partyRoomId,
                             partyRoomName: partyRoomName,
+                            roomPlayerCount: roomPlayerCount,
                           )
                         : BucketPredictionGameView(
                             partyRoomId: partyRoomId,
                             partyRoomName: partyRoomName,
+                            roomPlayerCount: roomPlayerCount,
                           ),
           ),
         ),
@@ -85,11 +92,13 @@ class _PartyGroupGamesDrawer extends StatefulWidget {
   final String roomId;
   final String roomName;
   final int initialGameIndex;
+  final int roomPlayerCount;
 
   const _PartyGroupGamesDrawer({
     required this.roomId,
     required this.roomName,
     this.initialGameIndex = 0,
+    this.roomPlayerCount = 1,
   });
 
   @override
@@ -145,21 +154,24 @@ class _PartyGroupGamesDrawerState extends State<_PartyGroupGamesDrawer> {
                 partyRoomId: widget.roomId,
                 partyRoomName: widget.roomName,
                 isDrawerMode: true,
+                roomPlayerCount: widget.roomPlayerCount,
               )
             else if (_selectedGame == 1)
               ColorPredictionGameView(
                 partyRoomId: widget.roomId,
                 partyRoomName: widget.roomName,
                 isDrawerMode: true,
+                roomPlayerCount: widget.roomPlayerCount,
               )
             else if (_selectedGame == 2)
               SevenUpGameView(
                 partyRoomId: widget.roomId,
                 partyRoomName: widget.roomName,
                 isDrawerMode: true,
+                roomPlayerCount: widget.roomPlayerCount,
               )
             else
-              const BalloonSkyGameView(),
+              BalloonSkyGameView(roomPlayerCount: widget.roomPlayerCount),
           ],
         ),
       ),
