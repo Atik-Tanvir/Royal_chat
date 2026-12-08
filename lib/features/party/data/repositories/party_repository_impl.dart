@@ -7,15 +7,15 @@ import '../../domain/repositories/party_repository.dart';
 
 class PartyRepositoryImpl implements PartyRepository {
   static const List<PartyRoom> _fallbackRooms = [
-    // 1. Lucky Number
+    // 1. Ludo
     PartyRoom(
       id: 'room_101',
-      title: 'Zzzzzzzzzz party vibe',
+      title: 'Royal Ludo Club 🎲',
       hostName: 'Zzzzzzzzzz...',
       hostAvatar: '${R2Config.publicDevUrl}/avatars/host_tania_royal.jpg',
       countryFlag: '🇵🇭',
       onlineCount: 18,
-      category: 'Lucky Number',
+      category: 'Ludo',
       seatedAvatars: [
         'royal_avatar://YB:E65100',
         'royal_avatar://SQ:8E24AA',
@@ -24,12 +24,12 @@ class PartyRepositoryImpl implements PartyRepository {
     ),
     PartyRoom(
       id: 'room_102',
-      title: '💖 ANG... VIP Lounge',
+      title: 'Dhaka Ludo Masters 🎲',
       hostName: '💖 ANG...',
       hostAvatar: '${R2Config.publicDevUrl}/avatars/host_zarina_vip.jpg',
       countryFlag: '🇧🇩',
       onlineCount: 24,
-      category: 'Lucky Number',
+      category: 'Ludo',
       seatedAvatars: [
         'royal_avatar://SQ:8E24AA',
       ],
@@ -37,45 +37,45 @@ class PartyRepositoryImpl implements PartyRepository {
     ),
     PartyRoom(
       id: 'room_103',
-      title: 'Ayesha Chill Party',
+      title: 'Ayesha Ludo Lounge 🎲',
       hostName: 'Ayesha4357',
       hostAvatar: '${R2Config.publicDevUrl}/avatars/host_priya_live.jpg',
       countryFlag: '🇧🇩',
       onlineCount: 31,
-      category: 'Lucky Number',
+      category: 'Ludo',
       seatedAvatars: [],
       isLive: true,
     ),
     PartyRoom(
       id: 'room_104',
-      title: 'Mega Jackpot 777 🎰',
+      title: 'Ludo Mega Rush 777 🎲',
       hostName: 'Tanvir_Pro',
       hostAvatar: '${R2Config.publicDevUrl}/avatars/host_mehedi_boss.jpg',
       countryFlag: '🇧🇩',
       onlineCount: 45,
-      category: 'Lucky Number',
+      category: 'Ludo',
       seatedAvatars: [],
       isLive: true,
     ),
     PartyRoom(
       id: 'room_105',
-      title: 'High Rollers Dice Club 🎲',
+      title: 'High Rollers Ludo 🎲',
       hostName: 'Ali_Khan_PK',
       hostAvatar: '${R2Config.publicDevUrl}/avatars/host_shihab_star.jpg',
       countryFlag: '🇵🇰',
       onlineCount: 38,
-      category: 'Lucky Number',
+      category: 'Ludo',
       seatedAvatars: [],
       isLive: true,
     ),
     PartyRoom(
       id: 'room_106',
-      title: 'Fortune Wheel VIP 💎',
+      title: 'Fortune Ludo VIP 💎',
       hostName: 'Priya_Royal',
       hostAvatar: '${R2Config.publicDevUrl}/avatars/host_priya_live.jpg',
       countryFlag: '🇮🇳',
       onlineCount: 52,
-      category: 'Lucky Number',
+      category: 'Ludo',
       seatedAvatars: [],
       isLive: true,
     ),
@@ -283,6 +283,98 @@ class PartyRepositoryImpl implements PartyRepository {
       seatedAvatars: [],
       isLive: true,
     ),
+
+    // 5. Bucket Spin
+    PartyRoom(
+      id: 'bucket_501',
+      title: 'Magic Cauldron Bucket Spin 🪣',
+      hostName: 'Nadia_Queen',
+      hostAvatar: '${R2Config.publicDevUrl}/avatars/host_tania_royal.jpg',
+      countryFlag: '🇧🇩',
+      onlineCount: 44,
+      category: 'Bucket Spin',
+      seatedAvatars: [],
+      isLive: true,
+    ),
+    PartyRoom(
+      id: 'bucket_502',
+      title: 'Royal Gold Bucket Club ✨',
+      hostName: 'Arif_Royal',
+      hostAvatar: '${R2Config.publicDevUrl}/avatars/host_mehedi_boss.jpg',
+      countryFlag: '🇧🇩',
+      onlineCount: 36,
+      category: 'Bucket Spin',
+      seatedAvatars: [],
+      isLive: true,
+    ),
+    PartyRoom(
+      id: 'bucket_503',
+      title: 'Lahore Spin & Win Arena 🪣',
+      hostName: 'Sana_VIP',
+      hostAvatar: '${R2Config.publicDevUrl}/avatars/host_zarina_vip.jpg',
+      countryFlag: '🇵🇰',
+      onlineCount: 51,
+      category: 'Bucket Spin',
+      seatedAvatars: [],
+      isLive: true,
+    ),
+    PartyRoom(
+      id: 'bucket_504',
+      title: 'Lucky 8 Items Jackpot 🎯',
+      hostName: 'Kabir_Star',
+      hostAvatar: '${R2Config.publicDevUrl}/avatars/host_shihab_star.jpg',
+      countryFlag: '🇮🇳',
+      onlineCount: 29,
+      category: 'Bucket Spin',
+      seatedAvatars: [],
+      isLive: true,
+    ),
+
+    // 6. Balloon Sky
+    PartyRoom(
+      id: 'balloon_601',
+      title: 'Sky High Balloon Rush 🎈',
+      hostName: 'Mahi_Live',
+      hostAvatar: '${R2Config.publicDevUrl}/avatars/host_priya_live.jpg',
+      countryFlag: '🇧🇩',
+      onlineCount: 39,
+      category: 'Balloon Sky',
+      seatedAvatars: [],
+      isLive: true,
+    ),
+    PartyRoom(
+      id: 'balloon_602',
+      title: 'Cloud Nine Multiplier ☁️',
+      hostName: 'Zain_Flyer',
+      hostAvatar: '${R2Config.publicDevUrl}/avatars/host_shihab_star.jpg',
+      countryFlag: '🇵🇰',
+      onlineCount: 47,
+      category: 'Balloon Sky',
+      seatedAvatars: [],
+      isLive: true,
+    ),
+    PartyRoom(
+      id: 'balloon_603',
+      title: 'Golden Balloon Soarers 🎈',
+      hostName: 'Tania_Crown',
+      hostAvatar: '${R2Config.publicDevUrl}/avatars/host_tania_royal.jpg',
+      countryFlag: '🇧🇩',
+      onlineCount: 33,
+      category: 'Balloon Sky',
+      seatedAvatars: [],
+      isLive: true,
+    ),
+    PartyRoom(
+      id: 'balloon_604',
+      title: 'Midnight Sky Pop VIP 🌙',
+      hostName: 'Dev_Sky',
+      hostAvatar: '${R2Config.publicDevUrl}/avatars/host_mehedi_boss.jpg',
+      countryFlag: '🇮🇳',
+      onlineCount: 26,
+      category: 'Balloon Sky',
+      seatedAvatars: [],
+      isLive: true,
+    ),
   ];
 
   @override
@@ -318,6 +410,9 @@ class PartyRepositoryImpl implements PartyRepository {
               ? row['host_avatar'] as String
               : 'https://pub-24addd4f2203427489399f391ba11669.r2.dev/avatars/host_tania_royal.jpg';
 
+          final rawCat = row['category'] as String? ?? 'Ludo';
+          final normalizedCat = rawCat == 'Lucky Number' ? 'Ludo' : rawCat;
+
           return PartyRoom(
             id: row['id'] as String,
             title: row['title'] as String? ?? 'Live Party Room',
@@ -325,13 +420,13 @@ class PartyRepositoryImpl implements PartyRepository {
             hostAvatar: hostAvatar,
             countryFlag: row['country_flag'] as String? ?? '🇧🇩',
             onlineCount: (row['online_count'] as num?)?.toInt() ?? 1,
-            category: row['category'] as String? ?? 'Lucky Number',
+            category: normalizedCat,
             seatedAvatars: seated,
             isLive: row['status'] == 'live',
           );
         }).toList();
 
-        // Ensure all 4 categories exist; supplement with fallback if any category is missing
+        // Ensure all categories exist; supplement with fallback if any category is missing
         final categoriesPresent = loaded.map((r) => r.category).toSet();
         for (final fb in _fallbackRooms) {
           if (!categoriesPresent.contains(fb.category)) {

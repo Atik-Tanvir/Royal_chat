@@ -71,6 +71,11 @@ class PartyBloc extends Bloc<PartyEvent, PartyState> {
 
   List<PartyRoom> _filter(List<PartyRoom> rooms, String category) {
     if (category == 'All') return rooms;
+    if (category == 'Ludo') {
+      return rooms
+          .where((r) => r.category == 'Ludo' || r.category == 'Lucky Number')
+          .toList();
+    }
     return rooms.where((r) => r.category == category).toList();
   }
 }

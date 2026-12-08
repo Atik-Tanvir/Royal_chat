@@ -41,9 +41,76 @@ class PartyTabPage extends StatefulWidget {
   State<PartyTabPage> createState() => _PartyTabPageState();
 }
 
+class _PartyGameMeta {
+  final String key;
+  final String emoji;
+  final String stake;
+  final String payout;
+  final String mode;
+  final Color color;
+  final IconData icon;
+
+  const _PartyGameMeta({
+    required this.key,
+    required this.emoji,
+    required this.stake,
+    required this.payout,
+    required this.mode,
+    required this.color,
+    required this.icon,
+  });
+}
+
 class _PartyTabPageState extends State<PartyTabPage> {
+  static const List<String> _featuredGames = [
+    'Ludo',
+    'Lucky Race',
+    'Bucket Spin',
+    'Balloon Sky',
+  ];
+
+  static const Map<String, _PartyGameMeta> _gameMetadata = {
+    'Ludo': _PartyGameMeta(
+      key: 'Ludo',
+      emoji: '🎲',
+      stake: '100–5K',
+      payout: '3.5x',
+      mode: '4-House Dice',
+      color: Color(0xFF8B5CF6),
+      icon: Icons.casino_rounded,
+    ),
+    'Lucky Race': _PartyGameMeta(
+      key: 'Lucky Race',
+      emoji: '🏎️',
+      stake: '100–10K',
+      payout: '1.9x–9.9x',
+      mode: 'Live Track',
+      color: Color(0xFFFFB800),
+      icon: Icons.sports_motorsports_rounded,
+    ),
+    'Bucket Spin': _PartyGameMeta(
+      key: 'Bucket Spin',
+      emoji: '🪣',
+      stake: '100–10K',
+      payout: '2x–8x',
+      mode: '8-Item Spin',
+      color: Color(0xFFFF6B6B),
+      icon: Icons.donut_large_rounded,
+    ),
+    'Balloon Sky': _PartyGameMeta(
+      key: 'Balloon Sky',
+      emoji: '🎈',
+      stake: '100–5K',
+      payout: '1.5x–10x',
+      mode: 'Sky Crash',
+      color: Color(0xFFFF3366),
+      icon: Icons.rocket_launch_rounded,
+    ),
+  };
+
   String _selectedLanguage = 'All';
   String _selectedRegion = 'All';
+  String? _hoveredCategory;
   Map<String, dynamic>? _activeBanner;
   bool _isLocationGranted = false;
   bool _nearbyOnly = false;
@@ -834,21 +901,42 @@ class _PartyTabPageState extends State<PartyTabPage> {
                   ),
                 ),
 
-              // Category Horizontal Icon Row (Only shown when Party sub-tab is active)
+              // Category Horizontal Icon Row + Live Hover Pill (Only shown when Party sub-tab is active)
               SliverToBoxAdapter(
                 child: BlocBuilder<PartyBloc, PartyState>(
                   builder: (context, state) {
                     if (state.selectedSubTab != 'Party') {
                       return const SizedBox.shrink();
                     }
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: PartyCategoryBar(
-                        selectedCategory: state.selectedCategory,
-                        onSelectCategory: (cat) {
-                          context.read<PartyBloc>().add(SelectCategoryFilterEvent(cat));
-                        },
-                      ),
+                    final baseRooms = _filterBaseRooms(state.allRooms, state.selectedSubTab);
+                    final counts = _computeCategoryCounts(baseRooms);
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 4),
+                          child: PartyCategoryBar(
+                            selectedCategory: state.selectedCategory,
+                            playerCounts: counts.playerCounts,
+                            roomCounts: counts.roomCounts,
+                            onHoverCategory: (cat) {
+                              if (_hoveredCategory != cat) {
+                                setState(() => _hoveredCategory = cat);
+                              }
+                            },
+                            onSelectCategory: (cat) {
+                              context.read<PartyBloc>().add(SelectCategoryFilterEvent(cat));
+                            },
+                          ),
+                        ),
+                        if (_hoveredCategory != null)
+                          _buildHoverCategoryStrip(
+                            context,
+                            _hoveredCategory!,
+                            counts.playerCounts,
+                            counts.roomCounts,
+                          ),
+                      ],
                     );
                   },
                 ),
@@ -870,32 +958,13 @@ class _PartyTabPageState extends State<PartyTabPage> {
                     return _buildSingleChatGrid(context);
                   }
 
-                  // If a specific category filter is picked, show flat grid
+                  final baseRooms = _filterBaseRooms(state.allRooms, state.selectedSubTab);
+
+                  // If a specific category filter is picked, show Game Details Card + flat 3-col grid
                   if (state.selectedCategory != 'All') {
-                    var displayRooms = _selectedRegion == 'All'
-                        ? List<PartyRoom>.from(state.filteredRooms)
-                        : state.filteredRooms.where((r) {
-                            return r.countryFlag.contains(_selectedRegion) ||
-                                r.title.toLowerCase().contains(_selectedRegion.toLowerCase());
-                          }).toList();
-                    if (_selectedLanguage != 'All') {
-                      final lang = _selectedLanguage.toLowerCase();
-                      final byLang = displayRooms.where((r) =>
-                          r.title.toLowerCase().contains(lang) ||
-                          (lang == 'bangla' && r.countryFlag == '🇧🇩') ||
-                          (lang == 'hindi' && r.countryFlag == '🇮🇳') ||
-                          (lang == 'urdu' && r.countryFlag == '🇵🇰')).toList();
-                      if (byLang.isNotEmpty) displayRooms = byLang;
-                    }
-                    if (state.selectedSubTab == 'Top') {
-                      displayRooms.sort((a, b) => b.onlineCount.compareTo(a.onlineCount));
-                    } else if (_nearbyOnly && _isLocationGranted) {
-                      final myFlag = AuthSessionManager.currentUserCountryFlag ?? '';
-                      if (myFlag.isNotEmpty) {
-                        displayRooms.sort((a, b) =>
-                            (b.countryFlag == myFlag ? 1 : 0).compareTo(a.countryFlag == myFlag ? 1 : 0));
-                      }
-                    }
+                    final displayRooms = baseRooms
+                        .where((r) => _matchesGameCategory(r.category, state.selectedCategory))
+                        .toList();
 
                     if (displayRooms.isEmpty) {
                       return SliverFillRemaining(
@@ -941,71 +1010,85 @@ class _PartyTabPageState extends State<PartyTabPage> {
                       );
                     }
 
-                    return SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
-                      sliver: SliverGrid(
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 10,
-                          childAspectRatio: 0.72,
+                    return SliverList(
+                      delegate: SliverChildListDelegate([
+                        _buildSelectedGameDetailsCard(
+                          context,
+                          state.selectedCategory,
+                          displayRooms,
                         ),
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final room = displayRooms[index];
-                            return PartyRoomCard(
-                              room: room,
-                              onTap: () {
-                                Navigator.push(
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
+                          child: GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: displayRooms.length,
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 3,
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 10,
+                              childAspectRatio: 0.72,
+                            ),
+                            itemBuilder: (context, index) {
+                              final room = displayRooms[index];
+                              return PartyRoomCard(
+                                room: room,
+                                onTap: () => _openRoomWithGame(
                                   context,
-                                  MaterialPageRoute(
-                                    builder: (_) => LiveAudioRoomPage(room: room),
-                                  ),
-                                );
-                              },
-                            );
-                          },
-                          childCount: displayRooms.length,
+                                  room,
+                                  state.selectedCategory,
+                                ),
+                              );
+                            },
+                          ),
                         ),
-                      ),
+                      ]),
                     );
                   }
 
-                  // Otherwise show grouped sections matching screenshot 4
-                  var baseRooms = _selectedRegion == 'All'
-                      ? List<PartyRoom>.from(state.allRooms)
-                      : state.allRooms.where((r) {
-                          return r.countryFlag.contains(_selectedRegion) ||
-                              r.title.toLowerCase().contains(_selectedRegion.toLowerCase());
-                        }).toList();
-                  if (_selectedLanguage != 'All') {
-                    final lang = _selectedLanguage.toLowerCase();
-                    final byLang = baseRooms.where((r) =>
-                        r.title.toLowerCase().contains(lang) ||
-                        (lang == 'bangla' && r.countryFlag == '🇧🇩') ||
-                        (lang == 'hindi' && r.countryFlag == '🇮🇳') ||
-                        (lang == 'urdu' && r.countryFlag == '🇵🇰')).toList();
-                    if (byLang.isNotEmpty) baseRooms = byLang;
-                  }
-                  if (state.selectedSubTab == 'Top') {
-                    baseRooms.sort((a, b) => b.onlineCount.compareTo(a.onlineCount));
-                  } else if (_nearbyOnly && _isLocationGranted) {
-                    final myFlag = AuthSessionManager.currentUserCountryFlag ?? '';
-                    if (myFlag.isNotEmpty) {
-                      baseRooms.sort((a, b) =>
-                          (b.countryFlag == myFlag ? 1 : 0).compareTo(a.countryFlag == myFlag ? 1 : 0));
-                    }
-                  }
-
-                  final luckyNumberRooms = baseRooms.where((r) => r.category == 'Lucky Number').toList();
-                  final luckyRaceRooms = baseRooms.where((r) => r.category == 'Lucky Race').toList();
+                  // 'All' view: All Games overview cards + grouped sections
+                  final ludoRooms = baseRooms.where((r) => _matchesGameCategory(r.category, 'Ludo')).toList();
+                  final luckyRaceRooms = baseRooms.where((r) => _matchesGameCategory(r.category, 'Lucky Race')).toList();
+                  final bucketSpinRooms = baseRooms.where((r) => _matchesGameCategory(r.category, 'Bucket Spin')).toList();
+                  final balloonSkyRooms = baseRooms.where((r) => _matchesGameCategory(r.category, 'Balloon Sky')).toList();
                   final chatRooms = baseRooms.where((r) => r.category == 'Chatroom').toList();
                   final pkRooms = baseRooms.where((r) => r.category == 'PK').toList();
 
                   return SliverList(
                     delegate: SliverChildListDelegate([
-                      _buildRoomSection(context, 'Lucky Number', luckyNumberRooms, Icons.casino_rounded, const Color(0xFF8B5CF6)),
-                      _buildRoomSection(context, 'Lucky Race', luckyRaceRooms, Icons.sports_motorsports_rounded, const Color(0xFFFFB800)),
+                      _buildAllGamesOverview(context, baseRooms),
+                      _buildRoomSection(
+                        context,
+                        'Ludo',
+                        ludoRooms,
+                        Icons.casino_rounded,
+                        const Color(0xFF8B5CF6),
+                        gameKey: 'Ludo',
+                      ),
+                      _buildRoomSection(
+                        context,
+                        'Lucky Race',
+                        luckyRaceRooms,
+                        Icons.sports_motorsports_rounded,
+                        const Color(0xFFFFB800),
+                        gameKey: 'Lucky Race',
+                      ),
+                      _buildRoomSection(
+                        context,
+                        'Bucket Spin',
+                        bucketSpinRooms,
+                        Icons.donut_large_rounded,
+                        const Color(0xFFFF6B6B),
+                        gameKey: 'Bucket Spin',
+                      ),
+                      _buildRoomSection(
+                        context,
+                        'Balloon Sky',
+                        balloonSkyRooms,
+                        Icons.rocket_launch_rounded,
+                        const Color(0xFFFF3366),
+                        gameKey: 'Balloon Sky',
+                      ),
                       _buildRoomSection(context, 'Chatroom', chatRooms, Icons.forum_rounded, const Color(0xFFFF6B6B)),
                       _buildRoomSection(context, 'PK', pkRooms, Icons.offline_bolt_rounded, const Color(0xFFFF3366)),
                       const SizedBox(height: 90), // Space for floating Create Room button
@@ -1088,12 +1171,518 @@ class _PartyTabPageState extends State<PartyTabPage> {
     );
   }
 
+  bool _matchesGameCategory(String roomCategory, String targetCategory) {
+    if (targetCategory == 'All') return true;
+    final normalizedRoom = roomCategory.trim().toLowerCase();
+    final normalizedTarget = targetCategory.trim().toLowerCase();
+    if (normalizedTarget == 'ludo') {
+      return normalizedRoom == 'ludo' || normalizedRoom == 'lucky number';
+    }
+    return normalizedRoom == normalizedTarget;
+  }
+
+  List<PartyRoom> _filterBaseRooms(List<PartyRoom> rooms, String selectedSubTab) {
+    var filtered = _selectedRegion == 'All'
+        ? List<PartyRoom>.from(rooms)
+        : rooms.where((r) {
+            return r.countryFlag.contains(_selectedRegion) ||
+                r.title.toLowerCase().contains(_selectedRegion.toLowerCase());
+          }).toList();
+    if (_selectedLanguage != 'All') {
+      final lang = _selectedLanguage.toLowerCase();
+      final byLang = filtered.where((r) =>
+          r.title.toLowerCase().contains(lang) ||
+          (lang == 'bangla' && r.countryFlag == '🇧🇩') ||
+          (lang == 'hindi' && r.countryFlag == '🇮🇳') ||
+          (lang == 'urdu' && r.countryFlag == '🇵🇰')).toList();
+      if (byLang.isNotEmpty) filtered = byLang;
+    }
+    if (selectedSubTab == 'Top') {
+      filtered.sort((a, b) => b.onlineCount.compareTo(a.onlineCount));
+    } else if (_nearbyOnly && _isLocationGranted) {
+      final myFlag = AuthSessionManager.currentUserCountryFlag ?? '';
+      if (myFlag.isNotEmpty) {
+        filtered.sort((a, b) =>
+            (b.countryFlag == myFlag ? 1 : 0).compareTo(a.countryFlag == myFlag ? 1 : 0));
+      }
+    }
+    return filtered;
+  }
+
+  ({Map<String, int> playerCounts, Map<String, int> roomCounts}) _computeCategoryCounts(
+    List<PartyRoom> rooms,
+  ) {
+    final playerCounts = <String, int>{};
+    final roomCounts = <String, int>{};
+    int totalGamePlayers = 0;
+    int totalGameRooms = 0;
+
+    for (final gameKey in _featuredGames) {
+      final matching = rooms.where((r) => _matchesGameCategory(r.category, gameKey));
+      final rCount = matching.length;
+      final pCount = matching.fold<int>(0, (sum, r) => sum + r.onlineCount);
+      roomCounts[gameKey] = rCount;
+      playerCounts[gameKey] = pCount;
+      totalGameRooms += rCount;
+      totalGamePlayers += pCount;
+    }
+
+    roomCounts['All'] = totalGameRooms;
+    playerCounts['All'] = totalGamePlayers;
+
+    return (playerCounts: playerCounts, roomCounts: roomCounts);
+  }
+
+  void _openRoomWithGame(BuildContext context, PartyRoom room, String? gameKey) {
+    final String? validGameKey =
+        (gameKey != null && _gameMetadata.containsKey(gameKey)) ? gameKey : null;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LiveAudioRoomPage(
+          room: room,
+          initialGameKey: validGameKey,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHoverCategoryStrip(
+    BuildContext context,
+    String hoveredCategory,
+    Map<String, int> playerCounts,
+    Map<String, int> roomCounts,
+  ) {
+    final int players = playerCounts[hoveredCategory] ?? 0;
+    final int rooms = roomCounts[hoveredCategory] ?? 0;
+    final meta = _gameMetadata[hoveredCategory];
+    final Color accentColor = meta?.color ?? const Color(0xFF00E5A3);
+    final String emoji = meta?.emoji ?? '🎮';
+    final String text = hoveredCategory == 'All'
+        ? '$emoji All Games • $players playing in $rooms rooms — Tap to view all'
+        : '$emoji $hoveredCategory • $players playing in $rooms rooms — Tap to see rooms';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: GestureDetector(
+        onTap: () => context.read<PartyBloc>().add(SelectCategoryFilterEvent(hoveredCategory)),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: accentColor.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: accentColor.withValues(alpha: 0.5)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.arrow_forward_ios_rounded, size: 12, color: accentColor),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAllGamesOverview(BuildContext context, List<PartyRoom> baseRooms) {
+    final counts = _computeCategoryCounts(baseRooms);
+    final totalPlayers = counts.playerCounts['All'] ?? 0;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.sports_esports_rounded, color: AppColors.gemEmerald, size: 17),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'All Games • Live Rooms',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.titleBold.copyWith(
+                    color: Colors.white,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.gemEmerald.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.gemEmerald.withValues(alpha: 0.4)),
+                ),
+                child: Text(
+                  '👥 $totalPlayers live',
+                  style: const TextStyle(
+                    color: AppColors.gemEmerald,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ..._featuredGames.map((gameKey) {
+            final meta = _gameMetadata[gameKey]!;
+            final gameRooms = baseRooms
+                .where((r) => _matchesGameCategory(r.category, gameKey))
+                .toList();
+            final int players = counts.playerCounts[gameKey] ?? 0;
+            final int roomCount = gameRooms.length;
+            final String roomTitles = gameRooms.isEmpty
+                ? 'No active rooms'
+                : gameRooms.take(2).map((r) => r.title).join(', ') +
+                    (gameRooms.length > 2 ? '...' : '');
+            final String summary =
+                '$roomCount ${roomCount == 1 ? 'room' : 'rooms'} · $roomTitles';
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: GestureDetector(
+                onTap: () {
+                  context.read<PartyBloc>().add(SelectCategoryFilterEvent(gameKey));
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0E2920).withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: meta.color.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: meta.color.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: meta.color.withValues(alpha: 0.45)),
+                        ),
+                        child: Center(
+                          child: Icon(meta.icon, color: meta.color, size: 20),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '${meta.emoji} ${meta.key}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.titleMedium.copyWith(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                  decoration: BoxDecoration(
+                                    color: meta.color.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    meta.payout,
+                                    style: TextStyle(
+                                      color: meta.color,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              summary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.caption.copyWith(
+                                color: Colors.white60,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppColors.gemEmerald.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.gemEmerald.withValues(alpha: 0.35)),
+                        ),
+                        child: Text(
+                          '👥 $players playing',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded, size: 16, color: Colors.white54),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSelectedGameDetailsCard(
+    BuildContext context,
+    String gameKey,
+    List<PartyRoom> displayRooms,
+  ) {
+    final meta = _gameMetadata[gameKey];
+    final Color accentColor = meta?.color ?? AppColors.gemEmerald;
+    final String emoji = meta?.emoji ?? '🎮';
+    final int totalPlayers = displayRooms.fold<int>(0, (sum, r) => sum + r.onlineCount);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            const Color(0xFF0E2B22),
+            accentColor.withValues(alpha: 0.14),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accentColor.withValues(alpha: 0.45), width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: accentColor.withValues(alpha: 0.5)),
+                ),
+                child: Center(
+                  child: Icon(
+                    meta?.icon ?? Icons.sports_esports_rounded,
+                    color: accentColor,
+                    size: 22,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$emoji $gameKey',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.titleBold.copyWith(
+                        color: Colors.white,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$totalPlayers playing · ${displayRooms.length} active ${displayRooms.length == 1 ? 'room' : 'rooms'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption.copyWith(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (displayRooms.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () => _openRoomWithGame(context, displayRooms.first, gameKey),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF00E5A3), Color(0xFF00B884)],
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF00E5A3).withValues(alpha: 0.35),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_arrow_rounded, color: Colors.black, size: 16),
+                        SizedBox(width: 4),
+                        Text(
+                          'Play Now',
+                          style: TextStyle(
+                            color: Colors.black,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (meta != null) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _buildGameSpecChip('Stake', meta.stake, accentColor),
+                _buildGameSpecChip('Payout', meta.payout, AppColors.goldCoin),
+                _buildGameSpecChip('Mode', meta.mode, AppColors.gemCyan),
+              ],
+            ),
+          ],
+          if (displayRooms.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 30,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: displayRooms.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 6),
+                itemBuilder: (context, idx) {
+                  final room = displayRooms[idx];
+                  return GestureDetector(
+                    onTap: () => _openRoomWithGame(context, room, gameKey),
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 185),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.podcasts_rounded, size: 12, color: AppColors.gemEmerald),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              room.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '(${room.onlineCount})',
+                            style: const TextStyle(
+                              color: AppColors.gemEmerald,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGameSpecChip(String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        '$label: $value',
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.92),
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
   IconData _getCategoryIcon(String category) {
     switch (category) {
+      case 'Ludo':
       case 'Lucky Number':
         return Icons.casino_rounded;
       case 'Lucky Race':
         return Icons.sports_motorsports_rounded;
+      case 'Bucket Spin':
+        return Icons.donut_large_rounded;
+      case 'Balloon Sky':
+        return Icons.rocket_launch_rounded;
       case 'Chatroom':
         return Icons.forum_rounded;
       case 'PK':
@@ -1106,10 +1695,11 @@ class _PartyTabPageState extends State<PartyTabPage> {
   Widget _buildRoomSection(
     BuildContext context,
     String title,
-    List<dynamic> rooms,
-    IconData icon, [
-    Color? iconColor,
-  ]) {
+    List<PartyRoom> rooms,
+    IconData icon,
+    Color? iconColor, {
+    String? gameKey,
+  }) {
     if (rooms.isEmpty) return const SizedBox.shrink();
 
     final accentColor = iconColor ?? AppColors.goldCoin;
@@ -1188,14 +1778,7 @@ class _PartyTabPageState extends State<PartyTabPage> {
               final room = rooms[index];
               return PartyRoomCard(
                 room: room,
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => LiveAudioRoomPage(room: room),
-                    ),
-                  );
-                },
+                onTap: () => _openRoomWithGame(context, room, gameKey),
               );
             },
           ),

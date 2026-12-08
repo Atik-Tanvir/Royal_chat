@@ -13,13 +13,15 @@ class CreateRoomDialog extends StatefulWidget {
 
 class _CreateRoomDialogState extends State<CreateRoomDialog> {
   final _titleController = TextEditingController(text: 'Party Lounge 🎉');
-  String _selectedCategory = 'Chatroom';
+  String _selectedCategory = 'Ludo';
   bool _startWithVideo = false;
 
   final List<String> _categories = [
-    'Chatroom',
-    'Lucky Number',
+    'Ludo',
     'Lucky Race',
+    'Bucket Spin',
+    'Balloon Sky',
+    'Chatroom',
     'PK',
   ];
 

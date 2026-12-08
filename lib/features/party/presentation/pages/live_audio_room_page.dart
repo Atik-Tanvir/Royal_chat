@@ -8,6 +8,7 @@ import '../../../../core/widgets/custom_avatar.dart';
 import '../../../../core/widgets/royal_brand_logo.dart';
 import '../../../../core/widgets/royal_coin_icon.dart';
 import '../../domain/entities/party_room.dart';
+import '../widgets/ludo_game_drawer.dart';
 import '../widgets/lucky_race_game_drawer.dart';
 import '../../../games/presentation/pages/bucket_prediction_game_page.dart';
 import '../widgets/user_profile_popover.dart';
@@ -29,11 +30,13 @@ import '../../../../core/services/wallet_transaction_service.dart';
 class LiveAudioRoomPage extends StatefulWidget {
   final PartyRoom room;
   final bool initialVideoMode;
+  final String? initialGameKey;
 
   const LiveAudioRoomPage({
     super.key,
     required this.room,
     this.initialVideoMode = false,
+    this.initialGameKey,
   });
 
   @override
@@ -145,6 +148,74 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
     _initLiveKit();
     _loadSeatsFromSupabase();
     _initRealtimeSubscription();
+
+    if (widget.initialGameKey != null && widget.initialGameKey!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(const Duration(milliseconds: 350), () {
+          if (mounted) {
+            _openGameByKey(widget.initialGameKey!);
+          }
+        });
+      });
+    }
+  }
+
+  void _openCoinsWallet() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CoinsWalletPage()),
+    );
+  }
+
+  void _openGameByKey(String key) {
+    switch (key) {
+      case 'Ludo':
+        LudoGameDrawer.show(
+          context,
+          roomTitle: widget.room.title,
+          playerCount: widget.room.onlineCount,
+          onRechargeTap: _openCoinsWallet,
+        );
+        break;
+      case 'Lucky Race':
+        LuckyRaceGameDrawer.show(
+          context,
+          onRechargeTap: _openCoinsWallet,
+        );
+        break;
+      case 'Bucket Spin':
+        BucketPredictionGamePage.showGroupDrawer(
+          context,
+          roomId: widget.room.id,
+          roomName: widget.room.title,
+          initialGameIndex: 0,
+        );
+        break;
+      case 'Color Spin':
+        BucketPredictionGamePage.showGroupDrawer(
+          context,
+          roomId: widget.room.id,
+          roomName: widget.room.title,
+          initialGameIndex: 1,
+        );
+        break;
+      case '7 Up 7 Down':
+        BucketPredictionGamePage.showGroupDrawer(
+          context,
+          roomId: widget.room.id,
+          roomName: widget.room.title,
+          initialGameIndex: 2,
+        );
+        break;
+      case 'Balloon Sky':
+        BucketPredictionGamePage.showGroupDrawer(
+          context,
+          roomId: widget.room.id,
+          roomName: widget.room.title,
+          initialGameIndex: 3,
+        );
+        break;
+    }
   }
 
   void _togglePkBattle() {
@@ -1343,6 +1414,22 @@ class _LiveAudioRoomPageState extends State<LiveAudioRoomPage> with TickerProvid
                 ],
               ),
               const SizedBox(height: 14),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Colors.white12),
+                ),
+                tileColor: Colors.black26,
+                leading: const Text('🎲', style: TextStyle(fontSize: 26)),
+                title: const Text('Ludo Rush (4 Houses)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: const Text('Pick Red, Green, Yellow, or Blue & race 12 steps for 3.5x!', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF34D399), size: 24),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openGameByKey('Ludo');
+                },
+              ),
+              const SizedBox(height: 10),
               ListTile(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),

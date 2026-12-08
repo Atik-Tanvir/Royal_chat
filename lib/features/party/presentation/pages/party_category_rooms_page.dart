@@ -85,10 +85,15 @@ class _PartyCategoryRoomsPageState extends State<PartyCategoryRoomsPage> {
       ),
       body: BlocBuilder<PartyBloc, PartyState>(
         builder: (context, state) {
-          // Filter by category
-          final categoryRooms = state.allRooms
-              .where((r) => r.category.toLowerCase() == widget.categoryName.toLowerCase())
-              .toList();
+          // Filter by category (handle legacy 'Lucky Number' under 'Ludo')
+          final categoryRooms = state.allRooms.where((r) {
+            final roomCat = r.category.trim().toLowerCase();
+            final targetCat = widget.categoryName.trim().toLowerCase();
+            if (targetCat == 'ludo') {
+              return roomCat == 'ludo' || roomCat == 'lucky number';
+            }
+            return roomCat == targetCat;
+          }).toList();
 
           // Filter by selected country
           final displayRooms = _selectedCountry == 'All'
@@ -278,13 +283,28 @@ class _PartyCategoryRoomsPageState extends State<PartyCategoryRoomsPage> {
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
                           final room = displayRooms[index];
+                          const gameKeys = {
+                            'Ludo',
+                            'Lucky Race',
+                            'Bucket Spin',
+                            'Balloon Sky',
+                          };
+                          final String? initialGameKey =
+                              gameKeys.contains(widget.categoryName)
+                                  ? widget.categoryName
+                                  : (widget.categoryName == 'Lucky Number'
+                                      ? 'Ludo'
+                                      : null);
                           return PartyRoomCard(
                             room: room,
                             onTap: () {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => LiveAudioRoomPage(room: room),
+                                  builder: (_) => LiveAudioRoomPage(
+                                    room: room,
+                                    initialGameKey: initialGameKey,
+                                  ),
                                 ),
                               );
                             },
